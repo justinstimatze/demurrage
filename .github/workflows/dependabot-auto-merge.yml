@@ -1,9 +1,9 @@
 name: dependabot-auto-merge
-# Auto-merge Dependabot PRs after the `ci` workflow passes — CI-gated WITHOUT relying on branch
-# protection (main has no required status checks). `workflow_run` fires only after `ci` concludes; we
-# merge the associated Dependabot PR if CI succeeded and the bump is NOT a major (parsed from the PR
-# title; an unparseable/grouped title is left for manual review). Standalone, so it adds auto-merge
-# without changing ci.yml or any other setting.
+# Merges a Dependabot PR once the ci workflow has passed on it, when the PR title shows a patch bump:
+# "from X.Y.Z to X.Y.W" with the same major and minor and a higher patch. Anything else waits for review:
+# minor and major bumps, pseudo-versions and pre-releases (the title then has a suffix after the patch
+# number), and grouped updates. main has no required status checks, so this workflow is the CI gate:
+# workflow_run fires only after ci concludes.
 on:
   workflow_run:
     workflows: ["ci"]
@@ -19,7 +19,7 @@ jobs:
       github.event.workflow_run.actor.login == 'dependabot[bot]'
     runs-on: ubuntu-latest
     steps:
-      - name: Merge the PR if CI passed and it's a non-major bump
+      - name: Merge the PR if CI passed and it's a patch bump
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
@@ -29,9 +29,11 @@ jobs:
           pr=$(gh pr list --repo "$REPO" --head "$BRANCH" --state open --json number,title --jq '.[0] // empty')
           [ -n "$pr" ] || { echo "no open PR for $BRANCH"; exit 0; }
           num=$(echo "$pr" | jq -r .number); title=$(echo "$pr" | jq -r .title)
-          from=$(echo "$title" | sed -nE 's/.* from ([0-9]+)\.[0-9].* to .*/\1/p')
-          to=$(echo "$title"   | sed -nE 's/.* to ([0-9]+)\.[0-9].*/\1/p')
-          if [ -z "$from" ] || [ -z "$to" ]; then echo "unparseable title, manual: $title"; exit 0; fi
-          if [ "$from" != "$to" ]; then echo "major bump $from->$to, manual: $title"; exit 0; fi
+          re=' from v?([0-9]+)\.([0-9]+)\.([0-9]+) to v?([0-9]+)\.([0-9]+)\.([0-9]+)$'
+          if ! [[ "$title" =~ $re ]]; then echo "not a plain x.y.z bump, manual: $title"; exit 0; fi
+          m=("${BASH_REMATCH[@]}")
+          if [ "${m[1]}" != "${m[4]}" ] || [ "${m[2]}" != "${m[5]}" ] || [ "${m[6]}" -le "${m[3]}" ]; then
+            echo "not a patch bump, manual: $title"; exit 0
+          fi
           echo "merging #$num: $title"
           gh pr merge "$num" --repo "$REPO" --squash --delete-branch

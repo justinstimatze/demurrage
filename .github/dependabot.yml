@@ -4,3 +4,9 @@ updates:
     directory: /
     schedule:
       interval: weekly
+  # Keeps the SHA-pinned actions in ci.yml current. Auto-merge takes only a title with an x.y.z to
+  # x.y.w patch bump, so a major-tag bump of an action waits for review.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
