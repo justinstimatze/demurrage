@@ -68,7 +68,7 @@ Each run appends one line to `~/.local/state/demurrage/hooks.jsonl`: the command
 
 Each hook runs in its own process group, and the wrapper passes `SIGTERM`, `SIGINT` and `SIGHUP` on to the whole group. A `SIGKILL` can't be passed on. On Linux the kernel then kills the hook's shell too. Processes the shell started may outlive it. On macOS the hook keeps running.
 
-The wrapper passes stdin, stdout, stderr and the exit code through unchanged. It adds about 5 ms per hook: a median of 6.2 ms wrapped against 1.4 ms bare, measured on one Linux machine. It sets `DEMURRAGE_HOOK` in the hook's environment to a hash of the command.
+The wrapper passes stdin, stdout, stderr and the exit code through unchanged, and runs the hook under the same shell Claude Code would: `$SHELL` if it is bash, zsh or sh, otherwise bash. It adds about 5 ms per hook: a median of 6.2 ms wrapped against 1.4 ms bare, measured on one Linux machine. It sets `DEMURRAGE_HOOK` in the hook's environment to a hash of the command.
 
 Install covers `~/.claude/settings.json` and the project settings files that git doesn't track: `.claude/settings.local.json`, and a `.claude/settings.json` outside version control. It finds projects from the working directories in your last 30 days of transcripts, and checks each directory and its parents up to your home directory. A file git tracks is committed for everyone on the project, so install lists it as `tracked, left alone` and never rewrites it. `demurrage hooks` lists the hooks in those files under `unwrapped`, so you can see what the wrapper can't measure. Pass `--user-only` to touch `~/.claude/settings.json` alone, or `--settings PATH` to touch exactly one file.
 

@@ -223,3 +223,18 @@ func TestRunKeepsTheHookExitWhenStdoutIsClosed(t *testing.T) {
 		t.Errorf("the run wasn't logged: %s", raw)
 	}
 }
+
+func TestRunUsesTheShellClaudeCodeWould(t *testing.T) {
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Skip("no sh")
+	}
+	for _, tc := range []struct{ shell, want string }{{sh, sh}, {"/usr/bin/fish", "bash"}} {
+		cmd := exec.Command(builtBin, "run", "--sync", "--", "echo $0")
+		cmd.Env = append(os.Environ(), "SHELL="+tc.shell, "DEMURRAGE_LOG="+filepath.Join(t.TempDir(), "l"))
+		out, err := cmd.Output()
+		if err != nil || !strings.HasSuffix(strings.TrimSpace(string(out)), tc.want) {
+			t.Errorf("SHELL=%s: hook ran under %q, want %s (%v)", tc.shell, out, tc.want, err)
+		}
+	}
+}

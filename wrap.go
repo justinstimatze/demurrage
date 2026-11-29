@@ -101,6 +101,24 @@ const (
 	stdoutKeep = 256 << 10
 )
 
+// hookShell is the shell Claude Code itself would run the hook with: $SHELL when it is bash, zsh or sh,
+// as its hook schema describes, else bash, else sh. The wrapper's fallback branch runs under the same
+// shell, so a hook behaves the same whether or not the binary is there.
+func hookShell() string {
+	if s := os.Getenv("SHELL"); s != "" {
+		switch filepath.Base(s) {
+		case "bash", "zsh", "sh":
+			if _, err := os.Stat(s); err == nil {
+				return s
+			}
+		}
+	}
+	if p, err := exec.LookPath("bash"); err == nil {
+		return p
+	}
+	return "sh"
+}
+
 // runHook returns the hook's own exit code.
 func runHook(args []string) int {
 	mode := ""
@@ -171,11 +189,7 @@ func runHook(args []string) int {
 		return 0
 	}
 
-	shell := "sh"
-	if p, err := exec.LookPath("bash"); err == nil {
-		shell = p
-	}
-	cmd := exec.Command(shell, "-c", cmdStr)
+	cmd := exec.Command(hookShell(), "-c", cmdStr)
 	cmd.Env = append(os.Environ(), fmt.Sprintf("DEMURRAGE_HOOK=%016x", hashText(cmdStr)))
 	startGroup(cmd)
 	cmd.WaitDelay = 2 * time.Second
