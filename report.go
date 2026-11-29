@@ -57,7 +57,7 @@ func reportCmd() int {
 	}
 	sort.Slice(rows, func(i, j int) bool { return rows[i].t.cost > rows[j].t.cost })
 
-	fmt.Printf("# Hook context cost, %d transcripts from the last %g days\n\n", files, *days)
+	fmt.Printf("# Hook context cost (days: %g, transcripts: %d)\n\n", *days, files)
 	fmt.Printf("injected: tokens the hook put into context. carried: those tokens times the replies that re-read\n")
 	fmt.Printf("them before compaction. cost: input-token equivalents (1 = one fresh input token): the first reply\n")
 	fmt.Printf("pays the cache-write price from its own usage block, later replies pay %.1fx, and a reply that\n", readX)

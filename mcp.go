@@ -9,7 +9,7 @@ import (
 )
 
 type reportInput struct {
-	Days float64 `json:"days,omitempty" jsonschema:"days of the wrapper log to read; default 1"`
+	Days float64 `json:"days,omitempty" jsonschema:"days of the hook log to read; default 1"`
 	Top  int     `json:"top,omitempty" jsonschema:"how many hooks to return, by time held up and then total wall time; default 25"`
 }
 
@@ -18,7 +18,7 @@ func newMCPServer(logFile string) *mcp.Server {
 	srv := mcp.NewServer(&mcp.Implementation{Name: "demurrage", Version: buildVersion()}, nil)
 	mcp.AddTool(srv, &mcp.Tool{
 		Name: "hook_report",
-		Description: "What each Claude Code hook costs, from demurrage's wrapper log: runs, wall time (total, mean, p95, max), CPU, " +
+		Description: "What each Claude Code hook costs, from demurrage's hook log: runs, wall time (total, mean, p95, max), CPU, " +
 			"context characters, failures and kills per hook, plus findings (slow-foreground, killed, failing, context-heavy). " +
 			"Hooks whose mode is unknown need `demurrage install --apply` run again before async can be told from foreground.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},

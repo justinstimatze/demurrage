@@ -27,7 +27,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 )
 
-// exportCmd sends the wrapper log to an OpenTelemetry backend as one span per hook run.
+// exportCmd sends the hook log to an OpenTelemetry backend as one span per hook run.
 // It runs outside the hook path, so exporting never adds latency to a hook.
 func exportCmd(args []string) int {
 	fs := newFlags("export", "[-follow D] [-since D] [-log FILE]")

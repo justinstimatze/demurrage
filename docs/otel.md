@@ -1,10 +1,10 @@
 # Send hook runs to an OpenTelemetry backend
 
-`demurrage export` sends the wrapper log to any OTLP/HTTP backend as one span per hook run and as per-hook metrics. A backend gives you what the text report can't: a trend over days, and a chart of what each hook costs. The spans show what happened in one turn. The metrics answer which hooks to change, and the dashboard in `contrib/grafana/` is built on them.
+`demurrage export` sends the hook log to any OTLP/HTTP backend as one span per hook run and as per-hook metrics. A backend gives you what the text report can't: a trend over days, and a chart of what each hook costs. The spans show what happened in one turn. The metrics answer which hooks to change, and the dashboard in `contrib/grafana/` is built on them.
 
 ## Before you begin
 
-Run `demurrage install --apply` so the wrapper log exists. The simplest backend is Grafana's all-in-one container, which `demurrage dashboard` manages. It needs Docker and about 1 GB of memory, so run it only while you browse:
+Run `demurrage install --apply` so the hook log exists. The simplest backend is Grafana's all-in-one container, which `demurrage dashboard` manages. It needs Docker and about 1 GB of memory, so run it only while you browse:
 
 ```bash
 demurrage dashboard up
@@ -85,5 +85,5 @@ A span's status is an error when the hook was killed or not found (exit 143, 137
 ## Limits
 
 - A first export of a large log is the heavy one: replaying about 324,000 runs took 1.25 GB of memory for 5 seconds, so memory grows with the number of runs replayed. Use `-since` to bound it.
-- I haven't confirmed that Grafana's Tempo returns the spans in its search, so use the metrics and dashboard there, and Jaeger if you want to browse individual traces.
+- Tempo search in `dashboard up` hasn't been tested. The metrics and the dashboard are, so use those there, and use Jaeger to browse individual traces.
 - Plugin hooks and hooks in committed project settings files aren't wrapped, so they send nothing.

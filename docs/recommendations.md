@@ -2,7 +2,7 @@
 
 This page walks through one day of demurrage output from the author's own machine, which runs a few dozen hooks across every event, and the changes it supported, in the order they paid off. The hooks are described by what they do rather than by name. Each section gives the numbers, the setting and what you give up.
 
-The numbers come from two sources: a day of transcripts ending 2026-11-27, and the wrapper log from the same afternoon, which holds 478 `Stop` runs. Produce the same tables for your own setup with `demurrage -days 1`.
+The numbers come from two sources: a day of transcripts ending 2026-11-27, and the hook log from the same afternoon. Produce the same tables for your own setup with `demurrage -days 1`.
 
 ## Check the scale first
 
@@ -17,7 +17,7 @@ Hook output was 4.3% of the day's input-side spend: 255.5M input-token equivalen
 
 ## Make slow `Stop` hooks async
 
-The two scoring hooks ran 485 times each in the log and never printed to stdout. Both exited 0 except for 3 runs each that were killed. A hook that never blocks and never injects gains nothing from holding up the turn.
+The two scoring hooks ran 485 times each in that log and never printed to stdout. Both exited 0 except for 3 runs each that were killed. A hook that never blocks and never injects gains nothing from holding up the turn.
 
 Set `"async": true` on each entry in `~/.claude/settings.json`:
 
@@ -29,7 +29,7 @@ Set `"async": true` on each entry in `~/.claude/settings.json`:
 }
 ```
 
-Together they added about 43 s to the end of every turn in the day's transcripts (23.4 s and 20.0 s means over about 13,900 turns each), and 56 s in the wrapper log. That time goes away. A session reads its settings at start, so one started before the change keeps waiting until it restarts. Confirm with the `Stop hooks the turn waited on` table: an async hook shows turns in the `async` column and none added to `waited`.
+Together they added about 43 s to the end of every turn in the day's transcripts (23.4 s and 20.0 s means over about 13,900 turns each), and 56 s in the hook log. That time goes away. A session reads its settings at start, so one started before the change keeps waiting until it restarts. Confirm with the `Stop hooks the turn waited on` table: an async hook shows turns in the `async` column and none added to `waited`.
 
 What you give up: a prompt typed before the async run finishes can read state the hook hasn't written yet. That's harmless when the hook's output is picked up by a separate `UserPromptSubmit` hook on a later turn, which is how both of these worked.
 
@@ -49,7 +49,7 @@ Two per-prompt hooks injected 158 to 265 tokens on nearly every prompt and toget
 
 Two `SessionStart` notices were about 3,500 tokens each: one fired 397 times for 16.7M, the other 147 times for 6.3M. Subagents and resumed sessions pay for them again. Replace each with a one-line pointer to a file the session can read when it needs it.
 
-The largest row of the day, at 60.2M, was a third session-start block that had already been removed from `settings.json`. The transcripts still charged it to the sessions it ran in, and the wrapper log has no run of it.
+The largest row of the day, at 60.2M, was a third session-start block that had already been removed from `settings.json`. The transcripts still charged it to the sessions it ran in, and the hook log has no run of it.
 
 ## Leave the gates alone
 

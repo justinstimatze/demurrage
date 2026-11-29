@@ -1,43 +1,47 @@
-# Per-session hook selection
+# How select works
 
-Design notes for `demurrage select`. `LAW` lines are decisions the author ruled on, and standing guesses are unbuilt. The README describes what ships.
+`demurrage select` switches wrapped hooks off and on without editing any settings file. This page explains the mechanism and its limits. The README covers the commands.
 
-Sessions run only the hooks relevant to their work, and a hook can be switched on or off while a session runs. Selection is a feature of `demurrage`, built on its wrapper and its log.
+## The gate
 
-## Laws
+Every wrapped hook runs as `demurrage run -- '<command>'`. Before `run` starts the hook, it reads the event, session and working directory from the hook's stdin and asks the gate whether the hook is off. A hook that is off exits 0 with no output, and its log line carries `skipped` and the rule that decided. Claude Code treats that as a hook that ran and had nothing to say.
 
-Enforced: 1 of 4. An unchecked law is a sentence; nothing fails when code breaks it. A law counts as enforced only once a test or check named next to it runs and fails on a violation.
+Rule files are read on every run, so a change takes effect on the hook's next run, with no restart and no daemon. Settings files are never rewritten to switch a hook.
 
-- LAW (enforced by `TestWrapperSkipsDisabledHookForOneSessionOnly`; the claim that settings files are never rewritten isn't tested): The on/off decision is made by a gate inside `demurrage run`. A disabled hook exits 0 with no output. Settings files are never rewritten per session, so a toggle takes effect on the next hook run with no restart. Gantline is optional and is used only to restart a session or show status.
-- LAW (unchecked): Protected hooks are the ones you tag in a config file. The MCP tool and session-scope commands refuse to toggle a protected hook. The CLI half is tested in `TestSelectCommandsEditStateAndRefuseProtected`, and the MCP tool doesn't exist yet.
-- LAW (unchecked): You choose a session's active set through named profiles per project. `demurrage select suggest` drafts a profile from the log and applies nothing. Rule-based and learned selection may come later as options, and neither is the default.
-- LAW (unchecked): The feature lives inside `demurrage` as `select` subcommands over plain state files, with no daemon. It may be spun out into its own product later.
+## Rules and layers
 
-## Declined
+A rule has a `match`, an `action` (`off` or `on`), and optionally an `until` time, a `reason`, and `exact` for a project rule. The match is a hook id or a glob on the hook's name, with or without its event: `slow_hook.py*` and `Stop | slow_hook.py*` both work. A hook id is the first 8 hex characters of a SHA-1 of the event and the command.
 
-- Gantline types the toggle commands and restarts the session as the main mechanism — chose the wrapper gate, r1.
-- Protected hooks inferred from the log (anything that ever blocked) — chose user tags, r1.
-- No protection for any hook — chose user tags, r1.
+Rules live in JSON files under `~/.local/state/demurrage/select/`, in three layers:
 
-## Standing guesses
+| Layer | File | Applies to |
+| --- | --- | --- |
+| Global | `global.json` | every session |
+| Project | `projects/<hash of the directory>.json` | sessions in that directory and every directory under it, or only that directory for an `exact` rule |
+| Session | `sessions/<session id>.json` | one session |
 
-These came from the three cold drafts, mostly all in agreement, and have not been ruled on.
+The gate applies the global layer, then each project layer from the root down to the session's directory, then the session layer. The last rule that matches wins. Session rules therefore override project rules, and among project rules the deepest directory decides. A rule whose `until` has passed is ignored.
 
-Built and tested in round 1 of the build, so they are no longer open: every hook runs unless a rule says otherwise, an unreadable state file fails open and logs `state_err`, a skipped run is logged with `skipped` and the deciding rule, state layers global then project then session with the last match winning, and rules can expire and carry a reason.
+## Protection and failure
 
-Still guesses:
+The gate never disables a hook because something went wrong:
 
-- A hook's id is a short hash of its event and command. Claude Code's hook matcher isn't known to the wrapper, so two entries that differ only by matcher share an id.
-- The MCP tool can toggle only the calling session and never a protected hook. It isn't built.
-- A `/hooks` slash command runs the same CLI, so a human or `gantline q` can use it. It isn't built.
-- Profiles per project, and `select suggest` drafting one from the log, are the chosen selection mechanism and aren't built.
-- Unwrapped project and plugin hooks keep running. The docs settle that settings files merge and that a local file can't remove a committed hook, and they say an identical handler defined twice runs once. A wrapped copy in a local file has different text, so both copies would run.
-- Plugin hooks can be wrapped in place, and the report flags them again after a plugin update. Not built.
-- Nothing in the feature touches a git-tracked file.
-- Not settled by the docs: whether a side agent's hook input carries its own `session_id`. Test it with a logging hook before relying on it.
+- A rule file that can't be read is skipped, and the run's log line carries `state_err`.
+- A rule whose `until` isn't an RFC 3339 time is ignored, with `state_err`.
+- If `~/.config/demurrage/select.json` can't be read, every hook runs, since the gate can't tell which hooks are protected.
 
-## Rounds
+Hooks listed under `protected` in `select.json` always run, whatever the rules say. `select off` refuses a match that reaches a protected hook. It also refuses one that reaches a `PreToolUse` or `PermissionRequest` hook, because those events can block a tool call, so switching one off by a loose glob can remove a safety check. `--force` writes the rule anyway, and the gate still runs a protected hook.
 
-| Round | Guesses flagged | Shown | Confirmed | Corrected | Killed | Author minutes |
-| --- | --- | --- | --- | --- | --- | --- |
-| 1 | 15 | 4 | 3 | 1 | 0 | not timed |
+None of this stops someone who can edit the files. It stops a slip.
+
+## What select can't reach
+
+- A hook the wrapper doesn't cover: one in a project settings file that git tracks, and any plugin hook. Claude Code merges hooks from every settings file and has no way for a local file to remove a committed hook, so those keep running. `select list` shows them with `Wrapped: false`, and `select check` flags a rule that matches only them.
+- Two hook entries that differ only by their matcher. The wrapper sees the command and not the matcher, so the two share an id and a name.
+- A side agent's own runs, if its hook input doesn't carry its own `session_id`. This hasn't been tested. Before you rely on a session rule for a subagent, check its `session` in the hook log.
+
+## Not built
+
+- Named profiles per project, and a `select suggest` that drafts one from the hook log.
+- An MCP tool that switches hooks for the calling session.
+- A slash command that runs the same CLI.

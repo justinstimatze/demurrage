@@ -10,11 +10,11 @@ To measure it, set `ANTHROPIC_BASE_URL` to a local proxy and put the hook's id i
 
 ## Plugin hooks and committed project hooks
 
-`demurrage install` wraps `~/.claude/settings.json` and the untracked project settings files, and leaves tracked ones alone. Hooks in committed project files and in plugins stay unwrapped, so the wrapper log has no CPU or kill counts for them and `select` can't switch them off. `demurrage hooks` lists the tracked-file hooks under `unwrapped`. Transcripts still carry their names and `durationMs`, which is what the `Stop` table reads for their `Stop` hooks.
+`demurrage install` wraps `~/.claude/settings.json` and the untracked project settings files, and leaves tracked ones alone. Hooks in committed project files and in plugins stay unwrapped, so the hook log has no CPU or kill counts for them and `select` can't switch them off. `demurrage hooks` lists the tracked-file hooks under `unwrapped`. Transcripts still carry their names and `durationMs`, which is what the `Stop` table reads for their `Stop` hooks.
 
 ## Unmatched injections
 
-Some transcript records name a hook only as `command hook N`, and `N` can't be decoded from `settings.json` because plugin and project hooks are counted in it. The report matches those injections by text hash against the wrapper log. Rows it can't match start with `?` and show an `unnamed` code instead of the injected text. Pass `-labels` to see the first 48 characters of the text, and don't share a report made that way.
+Some transcript records name a hook only as `command hook N`, and `N` can't be decoded from `settings.json` because plugin and project hooks are counted in it. The report matches those injections by text hash against the hook log. Rows it can't match start with `?` and show an `unnamed` code instead of the injected text. Pass `-labels` to see the first 48 characters of the text, and don't share a report made that way.
 
 ## Token counts are estimates
 

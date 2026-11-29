@@ -58,7 +58,7 @@ func TestSubcommandHelpNeverRunsAHook(t *testing.T) {
 }
 
 func TestReportTakesFractionalDays(t *testing.T) {
-	if out, errOut, code := cli(t, "-days", "0.5"); code != 0 || !strings.Contains(out, "last 0.5 days") {
+	if out, errOut, code := cli(t, "-days", "0.5"); code != 0 || !strings.Contains(out, "days: 0.5,") {
 		t.Errorf("code %d err %q out %.300s", code, errOut, out)
 	}
 }

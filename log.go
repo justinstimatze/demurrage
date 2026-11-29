@@ -93,7 +93,7 @@ func readLog(path string, since time.Time) (map[string]*logAgg, map[uint64]strin
 }
 
 func printLog(aggs map[string]*logAgg, lines, top int, path string) {
-	fmt.Printf("\n# Hook runs from the wrapper log (%s)\n\n", path)
+	fmt.Printf("\n# Hook runs, from the hook log (%s)\n\n", path)
 	if lines == 0 {
 		fmt.Println("no lines in this window; run `demurrage install --apply` to start logging")
 		return

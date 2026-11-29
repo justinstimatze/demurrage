@@ -1,7 +1,5 @@
-# Security Policy
+# Security policy
 
-If you discover a security vulnerability, please email justin@justinstimatze.com directly rather than opening a public issue or PR.
+Only the latest release gets security fixes.
 
-I'll acknowledge receipt within 7 days and aim to provide an initial assessment within 30 days. We can coordinate on a disclosure timeline — defaulting to 90 days from initial report unless circumstances warrant otherwise.
-
-Thanks for helping keep this project and its users safe.
+To report a vulnerability, email justin@justinstimatze.com rather than opening a public issue or pull request. I'll acknowledge it within 7 days and send an initial assessment within 30. We can agree a disclosure date together, and the default is 90 days after your report.

@@ -84,11 +84,11 @@ type hooksOut struct {
 	Unwrapped []unwrappedHook `json:"unwrapped"`
 }
 
-// hooksCmd prints the wrapper log as JSON for an agent to read: one entry per hook, sorted by the time
+// hooksCmd prints the hook log as JSON for an agent to read: one entry per hook, sorted by the time
 // it held up turns and then by total wall time, with the findings that apply to it.
 func hooksCmd(args []string) int {
 	fs := newFlags("hooks", "[-days N] [-top N] [-log FILE]")
-	days := fs.Float64("days", 1, "days of the wrapper log to read")
+	days := fs.Float64("days", 1, "days of the hook log to read")
 	top := fs.Int("top", 25, "hooks to print, by time held up and then total wall time")
 	logFile := fs.String("log", logPath(), "the hook log that demurrage run writes")
 	if err := fs.Parse(args); err != nil {
@@ -106,7 +106,7 @@ func hooksCmd(args []string) int {
 	return 0
 }
 
-// buildHooksReport reads the last `days` days of the wrapper log into the report both `demurrage hooks`
+// buildHooksReport reads the last `days` days of the hook log into the report both `demurrage hooks`
 // and the MCP tool return.
 func buildHooksReport(logFile string, days float64, top int) hooksOut {
 	since := time.Now().Add(-time.Duration(days * float64(24*time.Hour)))

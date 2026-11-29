@@ -2,11 +2,15 @@
 
 Demurrage reads Claude Code's transcripts and prints what each hook costs you: context tokens, wall-clock time and CPU. Use it to decide which hooks to trim, gate, make async or delete.
 
-A hook's output enters the model's context and is read again on every later turn until the next compaction. A synchronous `Stop` hook adds its runtime to the end of every turn. Neither shows up in Claude Code's own usage numbers, which don't break anything down by hook.
+A hook's output enters the model's context and is read again on every later turn until the next compaction, when Claude Code summarises the conversation and drops the old context. A `Stop` hook that runs in the foreground, the default, adds its runtime to the end of every turn, because the turn waits for it. Neither shows up in Claude Code's own usage numbers, which don't break anything down by hook.
 
 ## Before you begin
 
-demurrage runs on Linux and macOS. Windows is unsupported. You need Go 1.26 or later and Claude Code transcripts in `~/.claude/projects`. Install the binary:
+demurrage runs on Linux and macOS. Windows is unsupported. You need Go 1.26 or later and Claude Code transcripts in `~/.claude/projects`. It was tested against Claude Code 2.1.332. The transcript format is undocumented, and a Claude Code release can change it.
+
+Nothing leaves your machine. demurrage reads local files and writes a local log, and only `demurrage export` and `demurrage dashboard` send anything: to the OTLP endpoint you name, or to a container on 127.0.0.1.
+
+Install the binary:
 
 ```bash
 go install github.com/justinstimatze/demurrage@latest
@@ -20,17 +24,27 @@ Run `demurrage` with the number of days of transcripts to read:
 demurrage -days 1 > report.txt
 ```
 
+The first table looks like this, here for a made-up session with two hooks that print text:
+
+```
+     cost   carried  injected  fires   each rewrites  hook
+      26k      165k        5k     20    262        0  UserPromptSubmit | notes-hook remind
+      12k       91k        1k      1   1499        0  SessionStart | session-banner.sh
+```
+
+`injected` is the tokens a hook's output put into context, and `each` is that per run. `carried` is those tokens times the replies that read them again before compaction.
+
 Each run reads every transcript modified in the window. With 8 to 10 GB of transcripts in that window, a run took about four minutes, a minute and a half of it CPU and the rest reading files, and used under 50 MB of memory. Write the output to a file, then read the file. The report has seven sections:
 
 | Section | What it shows |
 | --- | --- |
 | Hook context cost | One row per hook: `cost`, `carried`, `injected`, `fires` and `rewrites`. |
-| Side agents | The same cost table, restricted to transcripts under `subagents/`, with their share of all input spend and of all hook cost. |
-| Hook runs from the wrapper log | Wall time, CPU, exit codes and kills per hook. Empty until you install the wrapper below. |
+| Side agents | The same cost table, restricted to side agents: the subagents a session starts, whose transcripts sit under `subagents/`. It gives their share of all input spend and of all hook cost. |
+| Hook runs, from the hook log | Wall time, CPU, exit codes and kills per hook. Empty until you install the wrapper below. |
 | Stop hooks the turn waited on | Per `Stop` hook, from `stop_hook_summary` records: turns where it ran in the foreground, with its duration, and turns where it ran async. |
 | Hook latency from transcript `durationMs` | Timings Claude Code records itself. It covers plugin hooks and the days before logging, and it times only one hook per `Stop` event; the `Stop` table above fills that gap. |
 | Hooks that may call a model themselves | Hook binaries that contain a model endpoint or `claude -p`. A match means the string is in the file. It doesn't show how often a run calls a model. |
-| Headless sessions | Token totals for `claude -p` and SDK sessions, by working directory. |
+| Headless sessions | Token totals for headless sessions, the ones `claude -p` and the Agent SDK run with no one at the terminal, by working directory. |
 
 `cost` is in input-token equivalents, and one equivalent is the price of one fresh input token. The first reply after a hook injects text pays the cache-write price from that reply's own `usage` block. Later replies pay 0.1. A reply that wrote more cache than it read pays the write price again, and the `rewrites` column counts those. The report also prints hooks' share of all input-side spend, so you can see whether any of this matters for your setup.
 
@@ -38,17 +52,23 @@ Five flags change the output. `-days` sets how many days back to read, and takes
 
 ## Log every hook run
 
-Transcripts name a hook only as `command hook N` in some records, and they record a duration for only one `Stop` hook per turn. The wrapper fixes both.
+Transcripts name a hook only as `command hook N` in some records, and they record a duration for only one `Stop` hook per turn. The wrapper fixes both: `demurrage install` puts `demurrage run` in front of each command hook in your settings, and it times and logs every run.
 
 1. Install the binary in a stable place, as above. The wrapper calls it by absolute path. If you delete it, each wrapped hook runs as written and nothing is logged.
-2. Run `demurrage install`. It prints one line per settings file with the command hooks it would wrap, and writes nothing.
+2. Run `demurrage install`. It prints one line per settings file with the command hooks it would wrap, and writes nothing:
+
+   ```
+   ~/.claude/settings.json: 3 command hooks to wrap
+   dry run; pass --apply to write
+   ```
+
 3. Run `demurrage install --apply`. It copies your user settings file to `settings.json.pre-demurrage`, and each project file to `~/.local/state/demurrage/backups/` (a `.path` file beside each copy names its original), so nothing new appears in the project. Then it rewrites each command hook as `if [ -x '<binary>' ]; then '<binary>' run --sync -- '<original command>'; else eval '<original command>'; fi`, with `--async` for a hook marked async. The `else` branch runs your hook unchanged if the binary is gone. A wrapper from an earlier version, without that branch, is upgraded. Each file's keys are now sorted alphabetically. A symlinked settings file is written through to its target with its mode kept, and if the file changes while install runs, install writes nothing and says so. New sessions use the wrapped hooks.
 
 Each run appends one line to `~/.local/state/demurrage/hooks.jsonl`: the command, event, session, tool name, wall time, CPU time, peak memory, exit code, output size, and the length and hash of any text the hook put into context. The log never holds stdin, stdout or stderr text. Redaction of the logged command is best-effort. `<redacted>` replaces each `NAME=value` value, the value of a flag named for a secret (`--token`, `--api-key`, `--password`, `--pw` and the like), `Authorization`, API-key and token header values, the password in `-u user:pw` and in a URL, and tokens with a well-known prefix such as `sk-ant-`, `ghp_` or `AKIA`. The same redaction applies to hook names in reports, spans and metrics. A secret in any other shape, such as a bare positional argument, is logged as written. Set `DEMURRAGE_LOG` to write it somewhere else. A line is about 280 bytes (89.5 MB over 316,509 runs on one machine), and nothing rotates the log, so move or truncate it yourself when it grows.
 
-The wrapper runs each hook in its own process group and passes `SIGTERM`, `SIGINT` and `SIGHUP` on to the whole group. A `SIGKILL` can't be passed on. On Linux the kernel then kills the hook's shell too, though anything that shell started can outlive it. On macOS the hook keeps running.
+Each hook runs in its own process group, and the wrapper passes `SIGTERM`, `SIGINT` and `SIGHUP` on to the whole group. A `SIGKILL` can't be passed on. On Linux the kernel then kills the hook's shell too. Processes the shell started may outlive it. On macOS the hook keeps running.
 
-The wrapper passes stdin, stdout, stderr and the exit code through unchanged and adds one process start per hook. It sets `DEMURRAGE_HOOK` in the hook's environment to a hash of the command.
+The wrapper passes stdin, stdout, stderr and the exit code through unchanged. It adds about 5 ms per hook: a median of 6.2 ms wrapped against 1.4 ms bare, measured on one Linux machine. It sets `DEMURRAGE_HOOK` in the hook's environment to a hash of the command.
 
 Install covers `~/.claude/settings.json` and the project settings files that git doesn't track: `.claude/settings.local.json`, and a `.claude/settings.json` outside version control. It finds projects from the working directories in your last 30 days of transcripts, and checks each directory and its parents up to your home directory. A file git tracks is committed for everyone on the project, so install lists it as `tracked, left alone` and never rewrites it. `demurrage hooks` lists the hooks in those files under `unwrapped`, so you can see what the wrapper can't measure. Pass `--user-only` to touch `~/.claude/settings.json` alone, or `--settings PATH` to touch exactly one file.
 
@@ -58,7 +78,7 @@ To undo it, run `demurrage uninstall --apply`. It unwraps every hook it wrapped,
 
 ## Let an agent watch your hooks
 
-`demurrage hooks` prints the wrapper log as JSON: one entry per hook with its runs, wall time (total, mean, p95, max), CPU, context characters, failures and kills, sorted by `held_up_ms`. It also lists `events`: how long each one made a session wait. Hooks of one event run in parallel, so an event waits for its slowest foreground hook, and an entry's `held_up_ms` is the time that hook added beyond the next slowest. `recent` is the last hour, so a fixed hook stops looking slow before the window average catches up. Each entry carries `findings` when a hook is slow in the foreground, was killed, fails often or injects a lot of context. The thresholds are constants at the top of `hooks.go`. Run `demurrage hooks -days 1` and read it yourself, or hand it to an agent.
+`demurrage hooks` prints the hook log as JSON: one entry per hook with its runs, wall time (total, mean, p95, max), CPU, context characters, failures and kills, sorted by `held_up_ms`. It also lists `events`: how long each one made a session wait. Hooks of one event run in parallel, so an event waits for its slowest foreground hook, and an entry's `held_up_ms` is the time that hook added beyond the next slowest. `recent` is the last hour, so a fixed hook stops looking slow before the window average catches up. Each entry carries `findings` when a hook is slow in the foreground, was killed, fails often or injects a lot of context. The thresholds are constants at the top of `hooks.go`, and `docs/hooks-json.md` describes every field. Run `demurrage hooks -days 1` and read it yourself, or hand it to an agent.
 
 An entry's `mode` says whether the hook is `async`. `demurrage install --apply` copies that setting from `settings.json` into the wrapper. Run it again to upgrade a wrapper written by an older version. Until then the mode reads `unknown`, and a slow async hook is reported as a slow foreground one.
 
@@ -87,22 +107,6 @@ If a rule file can't be read, the hook runs, and the log line carries `state_err
 - Run `demurrage dashboard up` to browse hook cost in a local Grafana, and `demurrage dashboard down` when you're done. See `docs/otel.md`.
 - Read `docs/recommendations.md` for a worked example: one day on a heavy setup, and the changes it led to.
 - Read `docs/roadmap.md` for what the report doesn't measure yet.
-
-## Run the tests
-
-Run `go test ./...`. The end-to-end tests build the binary and drive `demurrage run`, `install` and `uninstall` against temporary files, so they never touch your `~/.claude`.
-
-To see which code those tests reach, build an instrumented binary and point the tests at it. The binary's name must end in `demurrage`, because `install` and `uninstall` recognise their own wrapper by that suffix:
-
-```bash
-dir=$(mktemp -d)
-mkdir "$dir/cov"
-go build -cover -o "$dir/demurrage" .
-GOCOVERDIR="$dir/cov" DEMURRAGE_TEST_BIN="$dir/demurrage" go test ./...
-go tool covdata percent -i="$dir/cov"
-```
-
-The docs follow the writing card in `voice/docs.effigy`. To check a changed file against it, install [cope](https://github.com/justinstimatze/cope) and run `cope-gate -rules voice/docs.effigy -check README.md`.
 
 ## Licence
 
