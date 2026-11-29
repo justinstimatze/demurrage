@@ -9,12 +9,6 @@ import (
 	"syscall"
 )
 
-// startGroup puts the hook in its own process group, so a signal to the wrapper reaches the
-// hook's children too.
-func startGroup(cmd *exec.Cmd) {
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-}
-
 // forwardSignals relays SIGTERM, SIGINT and SIGHUP to the hook's whole process group.
 func forwardSignals(cmd *exec.Cmd) {
 	sigs := make(chan os.Signal, 4)
