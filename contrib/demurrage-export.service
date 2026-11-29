@@ -1,0 +1,14 @@
+[Unit]
+Description=Send the demurrage hook log to an OpenTelemetry backend
+
+[Service]
+# The endpoint, and any API key, live in this file so they stay out of the unit:
+#   OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318
+#   OTEL_EXPORTER_OTLP_HEADERS=x-api-key=...
+EnvironmentFile=%h/.config/demurrage/export.env
+ExecStart=%h/go/bin/demurrage export -follow 30s -since 168h
+Restart=always
+RestartSec=30
+
+[Install]
+WantedBy=default.target

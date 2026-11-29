@@ -1,0 +1,517 @@
+package main
+
+// `demurrage run -- '<hook command>'` runs one hook under measurement and appends a line to the
+// hook log. `demurrage install` rewrites settings.json so every command hook goes through it;
+// `demurrage uninstall` undoes that. The log holds counts, durations, hashes and the hook's own
+// command string. It never holds stdin, stdout or stderr text.
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+)
+
+// firstChunkWait is how long the wrapper waits for a hook's stdin before it starts the hook.
+const firstChunkWait = 250 * time.Millisecond
+
+type hookRun struct {
+	TS      string `json:"ts"`
+	Event   string `json:"event,omitempty"`
+	Session string `json:"session,omitempty"`
+	Tool    string `json:"tool,omitempty"`
+	// Mode is "async" or "sync" when the wrapper was installed with the hook's setting, and empty for
+	// a wrapper from before that, where the log can't say.
+	Mode     string `json:"mode,omitempty"`
+	Cmd      string `json:"cmd"`
+	WallMs   int64  `json:"wall_ms"`
+	UserMs   int64  `json:"user_ms"`
+	SysMs    int64  `json:"sys_ms"`
+	MaxRSSKB int64  `json:"maxrss_kb"`
+	Exit     int    `json:"exit"`
+	OutBytes int    `json:"out_bytes"`
+	ErrBytes int    `json:"err_bytes"`
+	// CtxChars and CtxHash describe the text that reaches the model's context, hashed the way
+	// the transcript reader hashes it, so a log line joins to its injection.
+	CtxChars int    `json:"ctx_chars,omitempty"`
+	CtxHash  string `json:"ctx_hash,omitempty"`
+	// Skipped means the gate stopped the hook from starting, and Gate names the rule that did it.
+	// StateErr is set when a selection file couldn't be read and the hook ran anyway.
+	Skipped  bool   `json:"skipped,omitempty"`
+	Gate     string `json:"gate,omitempty"`
+	StateErr string `json:"state_err,omitempty"`
+}
+
+func logPath() string {
+	if p := os.Getenv("DEMURRAGE_LOG"); p != "" {
+		return p
+	}
+	home, _ := os.UserHomeDir()
+	return filepath.Join(home, ".local", "state", "demurrage", "hooks.jsonl")
+}
+
+// capped keeps the first max bytes and counts the rest.
+type capped struct {
+	mu  sync.Mutex
+	buf []byte
+	n   int
+	max int
+}
+
+// snapshot returns a copy of what has been kept so far and the count of all bytes seen.
+func (c *capped) snapshot() ([]byte, int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return append([]byte(nil), c.buf...), c.n
+}
+
+// full reports whether the kept prefix has reached its cap.
+func (c *capped) full() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return len(c.buf) >= c.max
+}
+
+func (c *capped) Write(p []byte) (int, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.n += len(p)
+	if room := c.max - len(c.buf); room > 0 {
+		c.buf = append(c.buf, p[:min(room, len(p))]...)
+	}
+	return len(p), nil
+}
+
+// runHook returns the hook's own exit code.
+func runHook(args []string) int {
+	mode := ""
+	for len(args) > 0 && (args[0] == "--async" || args[0] == "--sync") {
+		mode = strings.TrimPrefix(args[0], "--")
+		args = args[1:]
+	}
+	if len(args) > 0 && args[0] == "--" {
+		args = args[1:]
+	}
+	if len(args) != 1 {
+		fmt.Fprintln(os.Stderr, "usage: demurrage run [--async|--sync] -- '<command>'")
+		return 2
+	}
+	cmdStr := args[0]
+
+	// A reader goroutine feeds stdin in chunks. The first chunk is waited for briefly before the hook
+	// starts, because the gate needs the event, session and directory that are in it. A hook that
+	// gets no stdin at all starts after the wait and is never blocked on it.
+	chunks := make(chan []byte)
+	go func() {
+		defer close(chunks)
+		if fi, err := os.Stdin.Stat(); err != nil || fi.Mode()&os.ModeCharDevice != 0 {
+			return
+		}
+		buf := make([]byte, 32<<10)
+		for {
+			n, err := os.Stdin.Read(buf)
+			if n > 0 {
+				chunks <- append([]byte(nil), buf[:n]...)
+			}
+			if err != nil {
+				return
+			}
+		}
+	}()
+	var first []byte
+	select {
+	case c, ok := <-chunks:
+		if ok {
+			first = c
+		}
+	case <-time.After(firstChunkWait):
+	}
+	gEvent, gSession, gTool, gCwd := hookMetaCwd(first)
+	skip, gateNote, stateErr := gate(gEvent, cmdStr, gSession, gCwd)
+	if skip {
+		drain := time.After(firstChunkWait) // let the writer finish so it sees no broken pipe, but never wait on one that doesn't
+		for done := false; !done; {
+			select {
+			case _, ok := <-chunks:
+				done = !ok
+			case <-drain:
+				done = true
+			}
+		}
+		appendLog(hookRun{TS: time.Now().UTC().Format(time.RFC3339Nano), Event: gEvent, Session: gSession, Tool: gTool, Mode: mode,
+			Cmd: redactCmd(cmdStr), Skipped: true, Gate: gateNote, StateErr: stateErr})
+		return 0
+	}
+
+	shell := "sh"
+	if p, err := exec.LookPath("bash"); err == nil {
+		shell = p
+	}
+	cmd := exec.Command(shell, "-c", cmdStr)
+	cmd.Env = append(os.Environ(), fmt.Sprintf("DEMURRAGE_HOOK=%016x", hashText(cmdStr)))
+	startGroup(cmd)
+	cmd.WaitDelay = 2 * time.Second
+
+	// Stdin is copied through so the hook sees the same bytes and the same EOF; the first 64 KB
+	// is kept to read the event, session and tool names out of it.
+	in := &capped{max: 64 << 10}
+	if len(first) > 0 {
+		in.Write(first)
+	}
+	out := &capped{max: 256 << 10}
+	errc := &capped{}
+	pw, err := cmd.StdinPipe()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "demurrage run:", err)
+		return 127
+	}
+	cmd.Stdout = io.MultiWriter(os.Stdout, out)
+	cmd.Stderr = io.MultiWriter(os.Stderr, errc)
+
+	start := time.Now()
+	if err := cmd.Start(); err != nil {
+		fmt.Fprintln(os.Stderr, "demurrage run:", err)
+		return 127
+	}
+	// The copy keeps reading after the hook stops listening, so a hook that exits without reading
+	// stdin still has its event, session and tool recorded.
+	copied := make(chan struct{})
+	go func() {
+		defer close(copied)
+		defer pw.Close()
+		live := true
+		if len(first) > 0 {
+			if _, werr := pw.Write(first); werr != nil {
+				live = false
+			}
+		}
+		for c := range chunks {
+			in.Write(c)
+			if live {
+				if _, werr := pw.Write(c); werr != nil {
+					live = false
+				}
+			}
+			if !live && in.full() {
+				return
+			}
+		}
+	}()
+	forwardSignals(cmd)
+
+	waitErr := cmd.Wait()
+	wall := time.Since(start)
+	select { // a hook that never read stdin can exit before the copy has seen it all
+	case <-copied:
+	case <-time.After(250 * time.Millisecond):
+	}
+
+	code := 0
+	if st := cmd.ProcessState; st != nil {
+		code = exitCode(st)
+	} else if waitErr != nil {
+		code = 127
+	}
+
+	rec := hookRun{
+		TS: start.UTC().Format(time.RFC3339Nano), Mode: mode, Cmd: redactCmd(cmdStr), WallMs: wall.Milliseconds(),
+		Exit: code,
+	}
+	inBuf, _ := in.snapshot()
+	rec.Event, rec.Session, rec.Tool = hookMeta(inBuf)
+	rec.StateErr = stateErr
+	if st := cmd.ProcessState; st != nil {
+		rec.UserMs = st.UserTime().Milliseconds()
+		rec.SysMs = st.SystemTime().Milliseconds()
+		rec.MaxRSSKB = maxRSSKB(st)
+	}
+	// The text that reaches context, by the same rule as injectedText.
+	outBuf, outN := out.snapshot()
+	_, errN := errc.snapshot()
+	rec.OutBytes, rec.ErrBytes = outN, errN
+	s := strings.TrimSpace(string(outBuf))
+	ctx := ""
+	if strings.HasPrefix(s, "{") {
+		ctx = jsonContext(s)
+	} else if rec.Event == "UserPromptSubmit" || rec.Event == "SessionStart" {
+		ctx = s
+	}
+	if ctx != "" {
+		rec.CtxChars = len(ctx)
+		rec.CtxHash = fmt.Sprintf("%016x", hashText(ctx))
+	}
+	appendLog(rec)
+	return code
+}
+
+func appendLog(r hookRun) {
+	line, err := json.Marshal(r)
+	if err != nil {
+		return
+	}
+	p := logPath()
+	if os.MkdirAll(filepath.Dir(p), 0o700) != nil {
+		return
+	}
+	f, err := os.OpenFile(p, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	f.Write(append(line, '\n')) // one write call: O_APPEND keeps concurrent hooks' lines whole
+}
+
+func shQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
+
+func shUnquote(s string) (string, bool) {
+	if len(s) < 2 || s[0] != '\'' || s[len(s)-1] != '\'' {
+		return "", false
+	}
+	return strings.ReplaceAll(s[1:len(s)-1], `'\''`, "'"), true
+}
+
+// rewriteHooks calls fn on every command-type hook in a parsed settings.json and returns how many it changed.
+func rewriteHooks(settings map[string]any, fn func(cmd string, async bool) (string, bool)) int {
+	n := 0
+	hooks, _ := settings["hooks"].(map[string]any)
+	for _, groups := range hooks {
+		gs, _ := groups.([]any)
+		for _, g := range gs {
+			gm, _ := g.(map[string]any)
+			hs, _ := gm["hooks"].([]any)
+			for _, h := range hs {
+				hm, _ := h.(map[string]any)
+				if t, _ := hm["type"].(string); t != "" && t != "command" {
+					continue
+				}
+				c, _ := hm["command"].(string)
+				if c == "" {
+					continue
+				}
+				async, _ := hm["async"].(bool)
+				if nc, ok := fn(c, async); ok {
+					hm["command"] = nc
+					n++
+				}
+			}
+		}
+	}
+	return n
+}
+
+// wrapper is a command that `demurrage install` produced, taken apart.
+type wrapper struct {
+	exe, mode, orig string
+}
+
+// splitWrapper reads "<exe>/demurrage run [--async|--sync] -- '<original>'".
+func splitWrapper(c string) (wrapper, bool) {
+	for _, m := range []struct{ marker, mode string }{{" run -- ", ""}, {" run --async -- ", "async"}, {" run --sync -- ", "sync"}} {
+		i := strings.Index(c, m.marker)
+		if i <= 0 {
+			continue
+		}
+		f := strings.Fields(c[:i])
+		if len(f) == 0 || !strings.HasSuffix(f[0], "demurrage") {
+			continue
+		}
+		if orig, ok := shUnquote(c[i+len(m.marker):]); ok {
+			return wrapper{exe: c[:i], mode: m.mode, orig: orig}, true
+		}
+	}
+	return wrapper{}, false
+}
+
+// installCmd wraps (or unwraps) every command hook in the user's settings.json and in the untracked
+// project settings files. Without --apply it only counts.
+func installCmd(args []string, uninstall bool) int {
+	apply, userOnly := false, false
+	home, _ := os.UserHomeDir()
+	path, explicit := filepath.Join(home, ".claude", "settings.json"), false
+	for i := 0; i < len(args); i++ {
+		switch args[i] {
+		case "--apply":
+			apply = true
+		case "--user-only":
+			userOnly = true
+		case "--settings":
+			if i+1 < len(args) {
+				i++
+				path, explicit = args[i], true
+			}
+		}
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+
+	// The user file must work, as it always has. A project file that can't be read is reported and skipped.
+	code := 0
+	if _, err := os.Stat(path); !explicit && os.IsNotExist(err) {
+		fmt.Printf("%s: not found, no user hooks to wrap\n", path)
+	} else {
+		code = installFile(path, exe, uninstall, apply)
+	}
+	if !explicit && !userOnly {
+		for _, pf := range projectSettings(home, defaultProjectAge) {
+			if !pf.writable() {
+				n, err := countCommandHooks(pf.Path)
+				if err != nil {
+					fmt.Fprintf(os.Stderr, "%s: %v\n", pf.Path, err)
+					continue
+				}
+				fmt.Printf("%s: %d command hooks, tracked, left alone\n", pf.Path, n)
+				continue
+			}
+			if installFile(pf.Path, exe, uninstall, apply) != 0 {
+				code = 1
+			}
+		}
+	}
+	if !apply && code == 0 {
+		fmt.Println("dry run; pass --apply to write")
+	}
+	return code
+}
+
+// installFile rewrites one settings file and prints one line about it.
+func installFile(path, exe string, uninstall, apply bool) int {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	var settings map[string]any
+	if err := dec.Decode(&settings); err != nil {
+		fmt.Fprintf(os.Stderr, "%s: %v\n", path, err)
+		return 1
+	}
+
+	n := rewriteHooks(settings, func(c string, async bool) (string, bool) {
+		w, wrapped := splitWrapper(c)
+		if uninstall {
+			// Any demurrage binary's wrapper is undone, wherever it was installed.
+			return w.orig, wrapped
+		}
+		mode := "sync"
+		if async {
+			mode = "async"
+		}
+		if wrapped {
+			if w.mode == mode {
+				return "", false
+			}
+			return w.exe + " run --" + mode + " -- " + shQuote(w.orig), true // wrapped by an older version, or the hook's async setting changed
+		}
+		if strings.Contains(c, " run -- ") && strings.Contains(c, "demurrage") {
+			return "", false // a wrapper this parser can't read; leave it alone
+		}
+		return exe + " run --" + mode + " -- " + shQuote(c), true
+	})
+	verb := map[bool]string{false: "wrap", true: "unwrap"}[uninstall]
+	fmt.Printf("%s: %d command hooks to %s\n", path, n, verb)
+	if !apply || n == 0 {
+		return 0
+	}
+	if !uninstall {
+		bak := path + ".pre-demurrage"
+		if _, err := os.Stat(bak); os.IsNotExist(err) {
+			if err := os.WriteFile(bak, raw, 0o600); err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				return 1
+			}
+			fmt.Println("backup:", bak)
+		}
+	}
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetIndent("", "  ")
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(settings); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	tmp := path + ".demurrage.tmp"
+	if err := os.WriteFile(tmp, b.Bytes(), 0o600); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	fmt.Println("written; new sessions pick it up. keys are now sorted alphabetically.")
+	return 0
+}
+
+var envAssign = regexp.MustCompile(`(^|[\s'"])([A-Za-z_][A-Za-z0-9_]*)=([^\s'"]+)`)
+
+// secretFlag matches a flag with a name segment that says it carries a secret, and its value: `--token abc`,
+// `--api-key=abc`, `-password 'a b'`.
+var secretFlag = regexp.MustCompile(`(?i)(^|[\s'"])(--?(?:[a-z0-9]+[-_])*(?:token|key|apikey|secret|password|passwd|credentials?|auth)s?(?:[-_][a-z0-9]+)*)(=|\s+)('[^']*'|"[^"]*"|[^\s'"]+)`)
+
+// bearer matches an HTTP bearer credential, as in `-H 'Authorization: Bearer abc'`.
+var bearer = regexp.MustCompile(`(?i)(bearer\s+)[^\s'"]+`)
+
+// redactCmd blanks secrets in a command before it is logged: the value of every NAME=value
+// assignment, the value of a flag named for a secret, and a bearer token. A hook written as
+// `API_TOKEN=abc123 ./hook` would otherwise put the secret in the log. A secret passed any other
+// way, such as a bare positional argument, is logged as written.
+func redactCmd(c string) string {
+	c = envAssign.ReplaceAllString(c, "${1}${2}=<redacted>")
+	c = secretFlag.ReplaceAllString(c, "${1}${2}${3}<redacted>")
+	return bearer.ReplaceAllString(c, "${1}<redacted>")
+}
+
+// hookMeta reads the event, session and tool names from the top-level keys of a hook's stdin. The
+// payload may be cut off at the capture limit (a PostToolUse payload carries the whole tool output),
+// so it walks keys in order and keeps what it read before the cut.
+func hookMeta(b []byte) (event, session, tool string) {
+	event, session, tool, _ = hookMetaCwd(b)
+	return
+}
+
+// hookMetaCwd is hookMeta plus the working directory the hook ran in.
+func hookMetaCwd(b []byte) (event, session, tool, cwd string) {
+	dec := json.NewDecoder(bytes.NewReader(b))
+	if t, err := dec.Token(); err != nil || t != json.Delim('{') {
+		return
+	}
+	for dec.More() {
+		kt, err := dec.Token()
+		if err != nil {
+			return
+		}
+		var v json.RawMessage
+		if dec.Decode(&v) != nil {
+			return
+		}
+		var str string
+		switch kt {
+		case "hook_event_name":
+			json.Unmarshal(v, &str)
+			event = str
+		case "session_id":
+			json.Unmarshal(v, &str)
+			session = str
+		case "tool_name":
+			json.Unmarshal(v, &str)
+			tool = str
+		case "cwd":
+			json.Unmarshal(v, &str)
+			cwd = str
+		}
+	}
+	return
+}
