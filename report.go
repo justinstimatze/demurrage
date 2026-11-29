@@ -20,7 +20,7 @@ import (
 func reportCmd() int {
 	days := flag.Float64("days", 7, "days of transcripts and hook log to read")
 	top := flag.Int("top", 25, "rows to print per table")
-	flag.BoolVar(&showLabels, "labels", false, "name unmatched injections by the first 48 characters of their text (can print private text)")
+	flag.BoolVar(&showLabels, "labels", false, fmt.Sprintf("name unmatched injections by the first %d characters of their text (can print private text)", labelMax))
 	showVersion := flag.Bool("version", false, "print the version and exit")
 	logFile := flag.String("log", logPath(), "the hook log that demurrage run writes")
 	flag.Usage = func() {

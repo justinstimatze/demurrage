@@ -82,6 +82,12 @@ type tally struct {
 	rewrites int     // replies where a cache miss made it pay the write price again
 }
 
+// labelMax is how much of an unmatched injection's text names it under -labels.
+const labelMax = 48
+
+// maxRecord is the longest transcript line the scan reads; a longer one is skipped.
+const maxRecord = 64 << 20
+
 // showLabels is set by -labels. Off by default: a label is the first 48 characters of a hook's output,
 // which can carry whatever the hook injected (memory notes, prompt text), so a shared report must not print it.
 var showLabels bool
@@ -96,11 +102,11 @@ func label(event, text string) string {
 	t := strings.TrimSpace(text)
 	t = strings.TrimPrefix(t, "[")
 	t = strings.TrimPrefix(t, `"`)
-	if i := strings.IndexAny(t, "\n:—("); i > 0 && i < 48 {
+	if i := strings.IndexAny(t, "\n:—("); i > 0 && i < labelMax {
 		t = t[:i]
 	}
-	if len(t) > 48 {
-		t = t[:48]
+	if len(t) > labelMax {
+		t = t[:labelMax]
 	}
 	return event + " | " + digits.ReplaceAllString(strings.TrimSpace(t), "N")
 }
@@ -277,7 +283,7 @@ func (s *stats) scan(r io.Reader, logByHash map[uint64]string, since time.Time) 
 	// charge each reply once.
 	seen := map[string]bool{}
 	sc := bufio.NewScanner(r)
-	sc.Buffer(make([]byte, 1<<20), 64<<20)
+	sc.Buffer(make([]byte, 1<<20), maxRecord)
 	for sc.Scan() {
 		line := sc.Bytes()
 		if !bytes.Contains(line, []byte(`"hook`)) && !bytes.Contains(line, []byte(`stop_hook_summary`)) && !bytes.Contains(line, []byte(`"usage"`)) &&

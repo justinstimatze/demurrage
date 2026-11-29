@@ -83,7 +83,7 @@ func transcriptCwds(path string) []string {
 	var out []string
 	seen := map[string]bool{}
 	sc := bufio.NewScanner(bytes.NewReader(buf))
-	sc.Buffer(make([]byte, 0, 64<<10), transcriptHead)
+	sc.Buffer(make([]byte, 0, transcriptHead), transcriptHead)
 	for sc.Scan() {
 		var r struct {
 			Cwd string `json:"cwd"`

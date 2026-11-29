@@ -93,6 +93,14 @@ func (c *capped) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
+// What run keeps of a hook's streams: stdin to read the event, session and tool from, stdout to measure
+// the text that reaches context. Everything still passes through in full.
+const (
+	stdinChunk = 32 << 10
+	stdinKeep  = 64 << 10
+	stdoutKeep = 256 << 10
+)
+
 // runHook returns the hook's own exit code.
 func runHook(args []string) int {
 	mode := ""
@@ -127,7 +135,7 @@ func runHook(args []string) int {
 		if fi, err := os.Stdin.Stat(); err != nil || fi.Mode()&os.ModeCharDevice != 0 {
 			return
 		}
-		buf := make([]byte, 32<<10)
+		buf := make([]byte, stdinChunk)
 		for {
 			n, err := os.Stdin.Read(buf)
 			if n > 0 {
@@ -174,11 +182,11 @@ func runHook(args []string) int {
 
 	// Stdin is copied through so the hook sees the same bytes and the same EOF; the first 64 KB
 	// is kept to read the event, session and tool names out of it.
-	in := &capped{max: 64 << 10}
+	in := &capped{max: stdinKeep}
 	if len(first) > 0 {
 		in.Write(first)
 	}
-	out := &capped{max: 256 << 10}
+	out := &capped{max: stdoutKeep}
 	errc := &capped{}
 	pw, err := cmd.StdinPipe()
 	if err != nil {
