@@ -172,6 +172,9 @@ func TestSelectOffChecksProjectHooksAndFailsClosed(t *testing.T) {
 	if rf, _ := readRules(globalFile()); len(rf.Rules) != 0 {
 		t.Errorf("nothing may be written: %+v", rf)
 	}
+	if out, code := sel("off", "no-such-hook.sh", "--project", proj, "--settings", user); code != 0 || !strings.Contains(out, "matches no hook") {
+		t.Errorf("a match that reaches no hook warns and still writes: %d %s", code, out)
+	}
 	if _, code := sel("off", "project-guard.sh", "--project", proj, "--settings", user, "--force"); code != 0 {
 		t.Error("--force writes it anyway")
 	}

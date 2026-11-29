@@ -547,6 +547,7 @@ func selectSet(action string, args []string) int {
 		}
 		var protected, blocking []string
 		seen := map[string]bool{}
+		matched := 0
 		for _, h := range hs {
 			if !(rule{Match: match}).matches(h.event, h.cmd) {
 				continue
@@ -556,6 +557,7 @@ func selectSet(action string, args []string) int {
 				continue
 			}
 			seen[name] = true
+			matched++
 			switch {
 			case cfg.isProtected(h.event, h.cmd):
 				protected = append(protected, name)
@@ -572,6 +574,9 @@ func selectSet(action string, args []string) int {
 		if len(protected)+len(blocking) > 0 {
 			fmt.Fprintln(os.Stderr, "Nothing written. Narrow the match, or use --force to write the rule anyway (protected hooks still run).")
 			return 1
+		}
+		if matched == 0 {
+			fmt.Fprintf(os.Stderr, "demurrage select: %s matches no hook in %s or the project files checked; writing the rule anyway. Check the name with demurrage select list.\n", match, *settings)
 		}
 	}
 	rf, err := readRules(file)
