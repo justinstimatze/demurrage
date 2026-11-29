@@ -1,11 +1,13 @@
 package main
 
 import (
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestRedactCmd(t *testing.T) {
@@ -265,5 +267,35 @@ func TestRunWithoutHomeNeitherLogsNorGatesFromTheWorkingDirectory(t *testing.T) 
 	sel.Dir, sel.Env = proj, env
 	if b, err := sel.CombinedOutput(); err == nil {
 		t.Errorf("select must refuse without a home directory: %s", b)
+	}
+}
+
+func TestRunFallsBackToBinShWhenTheShellWontStart(t *testing.T) {
+	bogus := filepath.Join(t.TempDir(), "bash") // exists, so hookShell picks it, but can't be executed
+	os.WriteFile(bogus, []byte("not a program"), 0o644)
+	cmd := exec.Command(builtBin, "run", "--sync", "--", "echo ok; exit 2")
+	cmd.Env = append(os.Environ(), "SHELL="+bogus, "DEMURRAGE_LOG="+filepath.Join(t.TempDir(), "l"))
+	out, err := cmd.Output()
+	if strings.TrimSpace(string(out)) != "ok" || cmd.ProcessState.ExitCode() != 2 {
+		t.Errorf("out %q exit %d err %v: a block must survive a shell that won't start", out, cmd.ProcessState.ExitCode(), err)
+	}
+}
+
+func TestRunNotesStdinThatArrivedTooLateForTheGate(t *testing.T) {
+	log := filepath.Join(t.TempDir(), "l")
+	cmd := exec.Command(builtBin, "run", "--sync", "--", "cat > /dev/null")
+	cmd.Env = append(os.Environ(), "DEMURRAGE_LOG="+log)
+	pr, pw := io.Pipe()
+	cmd.Stdin = pr
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(600 * time.Millisecond)
+	pw.Write([]byte(`{"hook_event_name":"Stop","session_id":"s"}`))
+	pw.Close()
+	cmd.Wait()
+	b, _ := os.ReadFile(log)
+	if !strings.Contains(string(b), "stdin arrived after") {
+		t.Errorf("log %s", b)
 	}
 }

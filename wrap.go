@@ -230,8 +230,23 @@ func runHook(args []string) int {
 
 	start := time.Now()
 	if err := cmd.Start(); err != nil {
-		fmt.Fprintln(os.Stderr, "demurrage run:", err)
-		return 127
+		// The chosen shell wouldn't start; /bin/sh is the one every unix has. If that fails too, the
+		// hook couldn't run unwrapped either, and 127 is what its shell would have exited with.
+		if cmd.Path == "/bin/sh" {
+			fmt.Fprintln(os.Stderr, "demurrage run:", err)
+			return 127
+		}
+		retry := exec.Command("/bin/sh", "-c", cmdStr)
+		retry.Env, retry.Stdin, retry.Stdout, retry.Stderr, retry.WaitDelay = cmd.Env, nil, cmd.Stdout, cmd.Stderr, cmd.WaitDelay
+		startGroup(retry)
+		if pw, err = retry.StdinPipe(); err == nil {
+			err = retry.Start()
+		}
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "demurrage run:", err)
+			return 127
+		}
+		cmd = retry
 	}
 	// The copy keeps reading after the hook stops listening, so a hook that exits without reading
 	// stdin still has its event, session and tool recorded.
@@ -280,6 +295,14 @@ func runHook(args []string) int {
 	inBuf, _ := in.snapshot()
 	rec.Event, rec.Session, rec.Tool = hookMeta(inBuf)
 	rec.StateErr = stateErr
+	if len(first) == 0 && len(inBuf) > 0 {
+		// The gate decided before stdin arrived, so it saw no event, session or directory.
+		late := fmt.Sprintf("stdin arrived after %s, so select rules weren't applied to this run", firstChunkWait)
+		if rec.StateErr != "" {
+			late = rec.StateErr + "; " + late
+		}
+		rec.StateErr = late
+	}
 	if st := cmd.ProcessState; st != nil {
 		rec.UserMs = st.UserTime().Milliseconds()
 		rec.SysMs = st.SystemTime().Milliseconds()
