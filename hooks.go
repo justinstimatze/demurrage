@@ -175,7 +175,7 @@ func findingsFor(r hookReport) []finding {
 	mean := r.WallMs.Mean
 	fixed := false
 	if r.Recent != nil && r.Recent.Runs >= 3 {
-		mean = r.Recent.MeanMs // judge by the last hour, so a hook that was fixed stops being reported
+		mean = r.Recent.MeanMs                  // judge by the last hour, so a hook that was fixed stops being reported
 		fixed = r.Recent.Async == r.Recent.Runs // made async: every recent run left the turn alone
 	}
 	if r.Mode != "async" && !fixed && mean > slowMeanMs && r.HeldUpMs >= slowTotalMs {
