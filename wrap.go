@@ -7,6 +7,7 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha1"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -411,7 +412,7 @@ func installCmd(args []string, uninstall bool) int {
 	if _, err := os.Stat(path); !explicit && os.IsNotExist(err) {
 		fmt.Printf("%s: not found, no user hooks to wrap\n", path)
 	} else {
-		code = installFile(path, exe, uninstall, apply)
+		code = installFile(path, path+".pre-demurrage", exe, uninstall, apply)
 	}
 	if !explicit && !userOnly {
 		for _, pf := range projectSettings(home, defaultProjectAge) {
@@ -424,7 +425,7 @@ func installCmd(args []string, uninstall bool) int {
 				fmt.Printf("%s: %d command hooks, tracked, left alone\n", pf.Path, n)
 				continue
 			}
-			if installFile(pf.Path, exe, uninstall, apply) != 0 {
+			if installFile(pf.Path, projectBackup(home, pf.Path), exe, uninstall, apply) != 0 {
 				code = 1
 			}
 		}
@@ -435,8 +436,28 @@ func installCmd(args []string, uninstall bool) int {
 	return code
 }
 
-// installFile rewrites one settings file and prints one line about it.
-func installFile(path, exe string, uninstall, apply bool) int {
+// projectBackup is where install keeps a project file's original: under the state directory, named by
+// a hash of its path, so nothing new appears in the project for a `git add` to pick up. A sidecar
+// .path file names the original.
+func projectBackup(home, path string) string {
+	return filepath.Join(home, ".local", "state", "demurrage", "backups", fmt.Sprintf("%x", sha1.Sum([]byte(path)))[:16]+".json")
+}
+
+// beforeRename runs between writing the temp file and renaming it over the settings file. Tests use it
+// to change the file underneath install.
+var beforeRename = func() {}
+
+// installFile rewrites one settings file and prints one line about it. A symlinked settings file is
+// written through to its target, keeping its mode.
+func installFile(path, bak, exe string, uninstall, apply bool) int {
+	if real, err := filepath.EvalSymlinks(path); err == nil {
+		path = real
+	}
+	st, err := os.Stat(path)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -477,9 +498,15 @@ func installFile(path, exe string, uninstall, apply bool) int {
 		return 0
 	}
 	if !uninstall {
-		bak := path + ".pre-demurrage"
 		if _, err := os.Stat(bak); os.IsNotExist(err) {
-			if err := os.WriteFile(bak, raw, 0o600); err != nil {
+			err := os.MkdirAll(filepath.Dir(bak), 0o700)
+			if err == nil {
+				err = os.WriteFile(bak, raw, 0o600)
+			}
+			if err == nil && bak != path+".pre-demurrage" {
+				err = os.WriteFile(strings.TrimSuffix(bak, ".json")+".path", []byte(path+"\n"), 0o600)
+			}
+			if err != nil {
 				fmt.Fprintln(os.Stderr, err)
 				return 1
 			}
@@ -494,17 +521,42 @@ func installFile(path, exe string, uninstall, apply bool) int {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
-	tmp := path + ".demurrage.tmp"
-	if err := os.WriteFile(tmp, b.Bytes(), 0o600); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		return 1
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		fmt.Fprintln(os.Stderr, err)
+	if err := replaceFile(path, st, b.Bytes()); err != nil {
+		fmt.Fprintf(os.Stderr, "%s: %v\n", path, err)
 		return 1
 	}
 	fmt.Println("written; new sessions pick it up. keys are now sorted alphabetically.")
 	return 0
+}
+
+// replaceFile writes b over path through a temp file in the same directory, with the mode st had. If
+// the file changed since st was taken, as when Claude Code saved it meanwhile, it writes nothing.
+func replaceFile(path string, st os.FileInfo, b []byte) error {
+	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".demurrage-")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	if _, err := tmp.Write(b); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Chmod(st.Mode().Perm()); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	beforeRename()
+	now, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	if now.Size() != st.Size() || !now.ModTime().Equal(st.ModTime()) {
+		return fmt.Errorf("changed while install was reading it; nothing written, run install again")
+	}
+	return os.Rename(tmp.Name(), path)
 }
 
 var envAssign = regexp.MustCompile(`(^|[\s'"])([A-Za-z_][A-Za-z0-9_]*)=([^\s'"]+)`)

@@ -110,7 +110,7 @@ func TestInstallWrapsOnlyUntrackedProjectFiles(t *testing.T) {
 	if b, _ := os.ReadFile(p.local); !bytes.Equal(b, localBefore) {
 		t.Error("a dry run changed the local file")
 	}
-	if _, err := os.Stat(p.local + ".pre-demurrage"); err == nil {
+	if _, err := os.Stat(projectBackup(p.home, p.local)); err == nil {
 		t.Error("a dry run wrote a backup")
 	}
 
@@ -123,8 +123,14 @@ func TestInstallWrapsOnlyUntrackedProjectFiles(t *testing.T) {
 	if got := commands(t, p.user)["Stop/0/0"]; !strings.Contains(got, " run --sync -- ") {
 		t.Errorf("user hook not wrapped: %s", got)
 	}
-	if b, _ := os.ReadFile(p.local + ".pre-demurrage"); !bytes.Equal(b, localBefore) {
+	if b, _ := os.ReadFile(projectBackup(p.home, p.local)); !bytes.Equal(b, localBefore) {
 		t.Error("local backup missing or different")
+	}
+	if _, err := os.Stat(p.local + ".pre-demurrage"); err == nil {
+		t.Error("a project file's backup must not land in the project, where git add would find it")
+	}
+	if b, _ := os.ReadFile(strings.TrimSuffix(projectBackup(p.home, p.local), ".json") + ".path"); strings.TrimSpace(string(b)) != p.local {
+		t.Errorf("backup sidecar names %q", b)
 	}
 	if b, _ := os.ReadFile(p.user + ".pre-demurrage"); !bytes.Equal(b, userBefore) {
 		t.Error("user backup missing or different")

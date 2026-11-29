@@ -124,3 +124,44 @@ func TestWrapperRunsFromASpacedPathAndFallsBack(t *testing.T) {
 		t.Errorf("with the binary gone the hook must still run and block: %d %q", code, out)
 	}
 }
+
+func TestInstallWritesThroughASymlinkAndKeepsTheMode(t *testing.T) {
+	d := t.TempDir()
+	real := filepath.Join(d, "dotfiles", "settings.json")
+	os.MkdirAll(filepath.Dir(real), 0o755)
+	os.WriteFile(real, []byte(`{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"a.sh"}]}]}}`), 0o644)
+	link := filepath.Join(d, "settings.json")
+	if err := os.Symlink(real, link); err != nil {
+		t.Fatal(err)
+	}
+	if out, code := installRun(t, "install", link, "--apply"); code != 0 {
+		t.Fatalf("%d %s", code, out)
+	}
+	if fi, err := os.Lstat(link); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+		t.Errorf("the symlink was replaced by a file: %v %v", fi.Mode(), err)
+	}
+	if fi, _ := os.Stat(real); fi.Mode().Perm() != 0o644 {
+		t.Errorf("mode %v, want 0644", fi.Mode().Perm())
+	}
+	if c := commands(t, real)["Stop/0/0"]; !strings.Contains(c, "run --sync -- 'a.sh'") {
+		t.Errorf("target not wrapped: %q", c)
+	}
+}
+
+func TestInstallAbortsWhenTheFileChangesUnderIt(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "settings.json")
+	orig := `{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"a.sh"}]}]}}`
+	os.WriteFile(p, []byte(orig), 0o600)
+	edited := `{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"b.sh"}]}]},"model":"x"}`
+	beforeRename = func() { os.WriteFile(p, []byte(edited), 0o600) }
+	defer func() { beforeRename = func() {} }()
+	if code := installFile(p, p+".pre-demurrage", "/x/demurrage", false, true); code == 0 {
+		t.Error("install must fail when the file changed under it")
+	}
+	if b, _ := os.ReadFile(p); string(b) != edited {
+		t.Errorf("the concurrent edit was overwritten: %s", b)
+	}
+	if left, _ := filepath.Glob(filepath.Join(filepath.Dir(p), ".settings.json.demurrage-*")); len(left) != 0 {
+		t.Errorf("temp files left: %v", left)
+	}
+}
