@@ -475,30 +475,59 @@ func selectSet(action string, args []string) int {
 			fmt.Fprintln(os.Stderr, "demurrage select:", err)
 			return 1
 		}
-		if hs, err := settingsHooks(*settings); err == nil {
-			var protected, blocking []string
-			for _, h := range hs {
-				if !(rule{Match: match}).matches(h.event, h.cmd) {
-					continue
-				}
-				name := h.event + " | " + hookLabel(h.event, h.cmd)
-				switch {
-				case cfg.isProtected(h.event, h.cmd):
-					protected = append(protected, name)
-				case blockingEvents[h.event]:
-					blocking = append(blocking, name)
-				}
+		hs, err := settingsHooks(*settings)
+		if err != nil && !(os.IsNotExist(err) && *settings == defaultSettings()) {
+			fmt.Fprintf(os.Stderr, "demurrage select: can't check %s for protected or blocking hooks: %v\nNothing written. Fix the file, or use --force.\n", *settings, err)
+			return 1
+		}
+		// Project files count too. A global rule reaches every project, so it checks every one recent
+		// transcripts name, which reads their heads and can take seconds. A project rule checks that
+		// directory's files, and a session rule those of the directory select runs in, which inside a
+		// session is the session's own.
+		home, _ := os.UserHomeDir()
+		var projects []projSettings
+		switch {
+		case *global:
+			projects = projectSettings(home, defaultProjectAge)
+		case dir != "":
+			projects = settingsFilesFor(home, []string{dir})
+		default:
+			if wd, err := os.Getwd(); err == nil {
+				projects = settingsFilesFor(home, []string{wd})
 			}
-			if len(protected) > 0 {
-				fmt.Fprintf(os.Stderr, "demurrage select: %s matches protected hooks, which always run:\n  %s\n", match, strings.Join(protected, "\n  "))
+		}
+		for _, pf := range projects {
+			if phs, err := settingsHooks(pf.Path); err == nil {
+				hs = append(hs, phs...)
 			}
-			if len(blocking) > 0 {
-				fmt.Fprintf(os.Stderr, "demurrage select: %s matches hooks that can block a tool call:\n  %s\n", match, strings.Join(blocking, "\n  "))
+		}
+		var protected, blocking []string
+		seen := map[string]bool{}
+		for _, h := range hs {
+			if !(rule{Match: match}).matches(h.event, h.cmd) {
+				continue
 			}
-			if len(protected)+len(blocking) > 0 {
-				fmt.Fprintln(os.Stderr, "Nothing written. Narrow the match, or use --force to write the rule anyway (protected hooks still run).")
-				return 1
+			name := h.event + " | " + hookLabel(h.event, h.cmd)
+			if seen[name] {
+				continue
 			}
+			seen[name] = true
+			switch {
+			case cfg.isProtected(h.event, h.cmd):
+				protected = append(protected, name)
+			case blockingEvents[h.event]:
+				blocking = append(blocking, name)
+			}
+		}
+		if len(protected) > 0 {
+			fmt.Fprintf(os.Stderr, "demurrage select: %s matches protected hooks, which always run:\n  %s\n", match, strings.Join(protected, "\n  "))
+		}
+		if len(blocking) > 0 {
+			fmt.Fprintf(os.Stderr, "demurrage select: %s matches hooks that can block a tool call:\n  %s\n", match, strings.Join(blocking, "\n  "))
+		}
+		if len(protected)+len(blocking) > 0 {
+			fmt.Fprintln(os.Stderr, "Nothing written. Narrow the match, or use --force to write the rule anyway (protected hooks still run).")
+			return 1
 		}
 	}
 	rf, err := readRules(file)

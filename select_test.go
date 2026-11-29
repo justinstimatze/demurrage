@@ -149,6 +149,34 @@ func TestMalformedUntilIgnoresTheRuleAndSaysSo(t *testing.T) {
 	}
 }
 
+func TestSelectOffChecksProjectHooksAndFailsClosed(t *testing.T) {
+	env, _ := selectEnv(t)
+	user := filepath.Join(t.TempDir(), "settings.json")
+	os.WriteFile(user, []byte(`{"hooks":{}}`), 0o644)
+	proj := t.TempDir()
+	os.MkdirAll(filepath.Join(proj, ".claude"), 0o755)
+	os.WriteFile(filepath.Join(proj, ".claude", "settings.local.json"),
+		[]byte(`{"hooks":{"PreToolUse":[{"hooks":[{"type":"command","command":"/h/project-guard.sh"}]}]}}`), 0o644)
+	sel := func(args ...string) (string, int) {
+		cmd := exec.Command(builtBin, append([]string{"select"}, args...)...)
+		cmd.Env = env
+		out, _ := cmd.CombinedOutput()
+		return string(out), cmd.ProcessState.ExitCode()
+	}
+	if out, code := sel("off", "project-guard.sh", "--project", proj, "--settings", user); code != 1 || !strings.Contains(out, "PreToolUse | project-guard.sh") {
+		t.Errorf("a blocking hook in a project file must be refused: %d %s", code, out)
+	}
+	if out, code := sel("off", "x.sh", "--global", "--settings", filepath.Join(t.TempDir(), "missing.json")); code != 1 || !strings.Contains(out, "can't check") {
+		t.Errorf("unreadable settings must refuse rather than skip the check: %d %s", code, out)
+	}
+	if rf, _ := readRules(globalFile()); len(rf.Rules) != 0 {
+		t.Errorf("nothing may be written: %+v", rf)
+	}
+	if _, code := sel("off", "project-guard.sh", "--project", proj, "--settings", user, "--force"); code != 0 {
+		t.Error("--force writes it anyway")
+	}
+}
+
 // runGated runs the built wrapper on `sh -c <script>` with a hook payload on stdin.
 func runGated(t *testing.T, env []string, session, cwd, script string) (string, int) {
 	t.Helper()
