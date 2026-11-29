@@ -546,6 +546,7 @@ var beforeRename = func() {}
 // installFile rewrites one settings file and prints one line about it. A symlinked settings file is
 // written through to its target, keeping its mode.
 func installFile(path, bak, exe string, uninstall, apply bool) int {
+	named := path // the path bak was named from, which the backup's sidecar records
 	if real, err := filepath.EvalSymlinks(path); err == nil {
 		path = real
 	}
@@ -600,7 +601,7 @@ func installFile(path, bak, exe string, uninstall, apply bool) int {
 				err = os.WriteFile(bak, raw, 0o600)
 			}
 			if err == nil && bak != path+".pre-demurrage" {
-				err = os.WriteFile(strings.TrimSuffix(bak, ".json")+".path", []byte(path+"\n"), 0o600)
+				err = os.WriteFile(strings.TrimSuffix(bak, ".json")+".path", []byte(named+"\n"), 0o600)
 			}
 			if err != nil {
 				fmt.Fprintln(os.Stderr, err)
