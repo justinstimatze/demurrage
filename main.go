@@ -24,6 +24,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -186,8 +187,34 @@ var anon = regexp.MustCompile(`^command hook [0-9]+$`)
 
 var envPrefix = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=`)
 
-// hookKey names a hook by its event and command, with the directory dropped.
+// hookKeys caches hookKey: a log holds a few hundred distinct commands over hundreds of thousands of
+// runs, and the redaction regexes dominate the report's CPU time without it.
+var (
+	hookKeysMu sync.Mutex
+	hookKeys   = map[[2]string]string{}
+)
+
+const hookKeyCacheMax = 1 << 14
+
+// hookKey names a hook by its event and command, with the directory dropped and secrets redacted.
 func hookKey(event, cmd string) string {
+	k := [2]string{event, cmd}
+	hookKeysMu.Lock()
+	v, ok := hookKeys[k]
+	hookKeysMu.Unlock()
+	if ok {
+		return v
+	}
+	v = hookKeyUncached(event, cmd)
+	hookKeysMu.Lock()
+	if len(hookKeys) < hookKeyCacheMax {
+		hookKeys[k] = v
+	}
+	hookKeysMu.Unlock()
+	return v
+}
+
+func hookKeyUncached(event, cmd string) string {
 	if cmd == "" || anon.MatchString(cmd) {
 		return ""
 	}
@@ -195,6 +222,7 @@ func hookKey(event, cmd string) string {
 	if w, ok := splitWrapper(cmd); ok {
 		cmd = w.orig
 	}
+	cmd = redactCmd(cmd) // a name read from a transcript was never logged, so it hasn't been redacted yet
 	f := strings.Fields(cmd)
 	for len(f) > 1 && envPrefix.MatchString(f[0]) {
 		f = f[1:] // a leading NAME=value sets the hook's environment and doesn't name it

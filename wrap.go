@@ -559,23 +559,47 @@ func replaceFile(path string, st os.FileInfo, b []byte) error {
 	return os.Rename(tmp.Name(), path)
 }
 
-var envAssign = regexp.MustCompile(`(^|[\s'"])([A-Za-z_][A-Za-z0-9_]*)=([^\s'"]+)`)
+// The redaction patterns below cover the common ways a secret ends up in a command line. The token
+// prefixes are a short list taken from gitleaks' rules (github.com/gitleaks/gitleaks, MIT). Redaction
+// is best-effort: a secret in any other shape is logged as written.
+var (
+	// envAssign is NAME=value, with the value bare or quoted, ending before ; & | or ).
+	envAssign = regexp.MustCompile(`(^|[\s'";&|(])([A-Za-z_][A-Za-z0-9_]*)=("[^"]*"|'[^']*'|[^\s'";&|)]+)`)
 
-// secretFlag matches a flag with a name segment that says it carries a secret, and its value: `--token abc`,
-// `--api-key=abc`, `-password 'a b'`.
-var secretFlag = regexp.MustCompile(`(?i)(^|[\s'"])(--?(?:[a-z0-9]+[-_])*(?:token|key|apikey|secret|password|passwd|credentials?|auth)s?(?:[-_][a-z0-9]+)*)(=|\s+)('[^']*'|"[^"]*"|[^\s'"]+)`)
+	// secretFlag is a flag with a name segment that says it carries a secret, and its value: `--token abc`,
+	// `--api-key=abc`, `-password 'a b'`, `--pw x`.
+	secretFlag = regexp.MustCompile(`(?i)(^|[\s'"])(--?(?:[a-z0-9]+[-_])*(?:token|key|apikey|secret|password|passwd|passphrase|pass|pwd|pw|credentials?|auth)s?(?:[-_][a-z0-9]+)*)(=|\s+)('[^']*'|"[^"]*"|[^\s'"]+)`)
 
-// bearer matches an HTTP bearer credential, as in `-H 'Authorization: Bearer abc'`.
-var bearer = regexp.MustCompile(`(?i)(bearer\s+)[^\s'"]+`)
+	// authHeader is an Authorization header of any scheme; the whole value goes.
+	authHeader = regexp.MustCompile(`(?i)\b((?:proxy-)?authorization\s*:\s*)[^'"\n]+`)
 
-// redactCmd blanks secrets in a command before it is logged: the value of every NAME=value
-// assignment, the value of a flag named for a secret, and a bearer token. A hook written as
-// `API_TOKEN=abc123 ./hook` would otherwise put the secret in the log. A secret passed any other
-// way, such as a bare positional argument, is logged as written.
+	// keyHeader is an API-key, token or cookie header.
+	keyHeader = regexp.MustCompile(`(?i)(^|[\s'"])((?:x-api-key|api-key|[a-z0-9-]*-token|cookie)\s*:\s*)[^'"\n]+`)
+
+	// bearer is a bearer credential outside a header.
+	bearer = regexp.MustCompile(`(?i)(bearer\s+)[^\s'"]+`)
+
+	// urlUserinfo is the user:password@ part of a URL.
+	urlUserinfo = regexp.MustCompile(`(?i)\b([a-z][a-z0-9+.-]*://)[^/\s@'"]+@`)
+
+	// userFlag is curl-style -u user:password or --user user:password; the user name stays.
+	userFlag = regexp.MustCompile(`(^|[\s'"])(-u|--user)(=|\s+)([^\s'":]+):[^\s'"]+`)
+
+	// tokenShape is a well-known token prefix anywhere in the command.
+	tokenShape = regexp.MustCompile(`\b(?:sk-ant-[A-Za-z0-9_-]{8,}|sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16})`)
+)
+
+// redactCmd blanks secrets in a command before it is logged or named in a report. A hook written as
+// `API_TOKEN=abc123 ./hook` would otherwise put the secret in the log.
 func redactCmd(c string) string {
+	c = authHeader.ReplaceAllString(c, "${1}<redacted>")
+	c = keyHeader.ReplaceAllString(c, "${1}${2}<redacted>")
+	c = urlUserinfo.ReplaceAllString(c, "${1}<redacted>@")
+	c = userFlag.ReplaceAllString(c, "${1}${2}${3}${4}:<redacted>")
 	c = envAssign.ReplaceAllString(c, "${1}${2}=<redacted>")
 	c = secretFlag.ReplaceAllString(c, "${1}${2}${3}<redacted>")
-	return bearer.ReplaceAllString(c, "${1}<redacted>")
+	c = bearer.ReplaceAllString(c, "${1}<redacted>")
+	return tokenShape.ReplaceAllString(c, "<redacted>")
 }
 
 // hookMeta reads the event, session and tool names from the top-level keys of a hook's stdin. The

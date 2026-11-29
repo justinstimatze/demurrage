@@ -275,7 +275,7 @@ func TestHookKeyDropsLeadingEnvAssignments(t *testing.T) {
 	if got := hookKey("Stop", "A=1 B=2 python3 /x/y.py stop"); got != "Stop | y.py stop" {
 		t.Errorf("got %q", got)
 	}
-	if got := hookKey("Stop", "FOO=bar"); got != "Stop | FOO=bar" {
-		t.Errorf("a command that is only an assignment should keep its text: %q", got)
+	if got := hookKey("Stop", "FOO=bar"); got != "Stop | FOO=<redacted>" {
+		t.Errorf("a command that is only an assignment keeps its name, with the value redacted: %q", got)
 	}
 }

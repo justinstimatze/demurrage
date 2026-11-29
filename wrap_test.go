@@ -47,7 +47,8 @@ func TestRedactCmdSecretFlags(t *testing.T) {
 		"./hook --api-key=abc":                       "./hook --api-key=<redacted>",
 		"./hook -password 'a b' x":                   "./hook -password <redacted> x",
 		"./hook --client_secret \"s\"":               "./hook --client_secret <redacted>",
-		`curl -H 'Authorization: Bearer abc' u`:      `curl -H 'Authorization: Bearer <redacted>' u`,
+		`curl -H 'Authorization: Bearer abc' u`:      `curl -H 'Authorization: <redacted>' u`,
+		`./hook bearer abc`:                          `./hook bearer <redacted>`,
 		"./hook --author bob --keyword k --monkey m": "./hook --author bob --keyword k --monkey m",
 		"python3 /a/slow_hook.py stop":               "python3 /a/slow_hook.py stop",
 	} {
@@ -163,5 +164,42 @@ func TestInstallAbortsWhenTheFileChangesUnderIt(t *testing.T) {
 	}
 	if left, _ := filepath.Glob(filepath.Join(filepath.Dir(p), ".settings.json.demurrage-*")); len(left) != 0 {
 		t.Errorf("temp files left: %v", left)
+	}
+}
+
+func TestRedactCmdAuditShapes(t *testing.T) {
+	for in, want := range map[string]string{
+		`API_TOKEN="a b c" ./hook`: `API_TOKEN=<redacted> ./hook`,
+		`X='s3cret'; ./hook`:       `X=<redacted>; ./hook`,
+		`A=1;./hook`:               `A=<redacted>;./hook`,
+		`curl -H 'Authorization: Basic dXNlcjpwdw==' u`:  `curl -H 'Authorization: <redacted>' u`,
+		`curl -H "Authorization: token ghx" u`:           `curl -H "Authorization: <redacted>" u`,
+		`curl -H 'x-api-key: abc123' u`:                  `curl -H 'x-api-key: <redacted>' u`,
+		`curl -H 'X-Auth-Token: abc' u`:                  `curl -H 'X-Auth-Token: <redacted>' u`,
+		`curl https://bob:hunter2@example.com/x`:         `curl https://<redacted>@example.com/x`,
+		`curl -u bob:hunter2 u`:                          `curl -u bob:<redacted> u`,
+		`curl --user=bob:hunter2 u`:                      `curl --user=bob:<redacted> u`,
+		`./hook --pw hunter2`:                            `./hook --pw <redacted>`,
+		`./hook --passphrase hunter2`:                    `./hook --passphrase <redacted>`,
+		`./hook --pass hunter2 --passthrough yes`:        `./hook --pass <redacted> --passthrough yes`,
+		`./hook sk-ant-api03-abcdefghijklmnop`:           `./hook <redacted>`,
+		`./hook ghp_abcdefghijklmnopqrstuvwxyz0123`:      `./hook <redacted>`,
+		`./hook github_pat_11ABCDEFG0123456789_abcdefgh`: `./hook <redacted>`,
+		`./hook glpat-abcdefghijklmnopqrst`:              `./hook <redacted>`,
+		`./hook xoxb-1234567890-abcdefghij`:              `./hook <redacted>`,
+		`./hook AKIAIOSFODNN7EXAMPLE`:                    `./hook <redacted>`,
+		`./hook sk-proj-abcdefghijklmnopqrstuv`:          `./hook <redacted>`,
+		`python3 /a/task-runner.py --mask-key-names`:     `python3 /a/task-runner.py --mask-key-names`,
+		`git -c core.sshCommand=ssh log`:                 `git -c core.sshCommand=ssh log`,
+	} {
+		if got := redactCmd(in); got != want {
+			t.Errorf("redactCmd(%q)\n got %q\nwant %q", in, got, want)
+		}
+	}
+}
+
+func TestHookKeyRedacts(t *testing.T) {
+	if k := hookKey("Stop", "/x/hook.sh --token abc123"); strings.Contains(k, "abc123") {
+		t.Errorf("a transcript-derived name kept the secret: %q", k)
 	}
 }
