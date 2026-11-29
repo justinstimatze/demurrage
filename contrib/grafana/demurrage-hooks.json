@@ -249,7 +249,7 @@
     },
     {
       "id": 6,
-      "title": "Killed or not-found runs",
+      "title": "Killed runs",
       "description": "Runs that a timeout or interrupt ended, or the shell couldn't find (exit 143, 137, 127). Zero is the goal.",
       "type": "table",
       "datasource": {

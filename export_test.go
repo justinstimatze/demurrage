@@ -194,7 +194,7 @@ func TestSpanForTraceIDsAndStatus(t *testing.T) {
 	if n, _ := spanFor(run("2026-11-28T10:00:00Z", "", "Stop", "x", 1, 0), time.Time{}); !n.SpanContext.TraceID().IsValid() {
 		t.Error("a run without a session needs a valid trace id")
 	}
-	for exit, wantErr := range map[int]bool{0: false, 1: false, 2: false, 143: true, 137: true, 127: true} {
+	for exit, wantErr := range map[int]bool{0: false, 1: false, 2: false, 143: true, 137: true, 127: false} {
 		sp, _ := spanFor(run("2026-11-28T10:00:00Z", "s", "Stop", "x", 1, exit), time.Time{})
 		if (sp.Status.Code != 0) != wantErr {
 			t.Errorf("exit %d: status %v, want error=%v", exit, sp.Status, wantErr)

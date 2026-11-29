@@ -12,7 +12,7 @@
 | `method` | How runs are grouped into event instances, in one sentence. |
 | `events` | One entry per event, described below. |
 | `hooks` | One entry per hook, sorted by `held_up_ms` and then by `wall_ms.total`, cut to `-top`. |
-| `findings` | How many findings the hooks carry in all. |
+| `findings` | How many findings all hooks in the window carry, including hooks past the `-top` cut. |
 | `notes` | Plain-text notes, such as an empty window or hooks whose mode is unknown. Absent when there are none. |
 | `unwrapped` | Hooks in project settings files that git tracks, which the wrapper can't measure: `file`, `event` and `hook` for each. |
 
@@ -36,7 +36,7 @@ Hooks of one event run in parallel. Runs of one event in one session that start 
 | `wall_ms` | `total`, `mean`, `p95` and `max` wall time per run. |
 | `cpu_ms` | User plus system CPU over all runs. |
 | `ctx_chars` | Characters the hook put into context over all runs. |
-| `failed` | Runs that exited nonzero, other than 137 and 143. A deliberate block (exit 2) counts here. |
+| `failed` | Runs that exited nonzero, other than 137 and 143. A deliberate block (exit 2) and a command not found (127) count here. |
 | `killed` | Runs that exited 137 or 143, a kill or a timeout. |
 | `held_up_ms` | Over the instances where this hook was the slowest foreground hook, how much longer it ran than the next slowest. This is the time removing or backgrounding it would save. |
 | `slowest_in_event` | Instances where this hook was the slowest foreground hook. |

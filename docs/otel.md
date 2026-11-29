@@ -37,7 +37,7 @@ All metrics carry `claude_code.hook.event`, `claude_code.hook.name` and `claude_
 | `demurrage.hook.duration` | `demurrage_hook_duration_seconds` | Histogram of wall time per run. |
 | `demurrage.hook.cpu` | `demurrage_hook_cpu_seconds_total` | User plus system CPU. |
 | `demurrage.hook.context` | `demurrage_hook_context_total` | Characters put into context. |
-| `demurrage.hook.killed` | `demurrage_hook_killed_total` | Runs that were killed or not found. |
+| `demurrage.hook.killed` | `demurrage_hook_killed_total` | Runs a timeout or signal ended (exit 143 or 137). |
 
 ## Keep it running
 
@@ -74,7 +74,7 @@ Each span is named `hook <event> | <hook>` and lasts as long as the hook ran. Al
 | `demurrage.out_bytes` | Bytes written to stdout. |
 | `demurrage.ctx_chars` | Characters the hook put into context. |
 
-A span's status is an error when the hook was killed or not found (exit 143, 137 or 127). A deliberate block is not an error. The span carries no hook output. Its name holds the hook's short name: the command with its program path shortened and any leading `NAME=value` dropped. The arguments stay in it, redacted the same way as the log.
+A span's status is an error when a timeout or signal ended the hook (exit 143 or 137). A deliberate block is not an error. The span carries no hook output. Its name holds the hook's short name: the command with its program path shortened and any leading `NAME=value` dropped. The arguments stay in it, redacted the same way as the log.
 
 ## Limits
 

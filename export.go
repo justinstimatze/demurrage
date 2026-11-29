@@ -301,5 +301,5 @@ func md5Sum(session string, turn time.Time) []byte {
 
 var instrumentationScope = instrumentation.Scope{Name: "github.com/justinstimatze/demurrage"}
 
-// killed reports a hook that a timeout or interrupt ended (143, 137) or the shell couldn't find (127).
-func killed(exit int) bool { return exit == 143 || exit == 137 || exit == 127 }
+// killed reports a hook that a timeout or interrupt ended (143, 137), as demurrage hooks counts it.
+func killed(exit int) bool { return exit == 143 || exit == 137 }
