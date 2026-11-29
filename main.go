@@ -450,6 +450,9 @@ func scanCommands(home string) {
 }
 
 func firstExecutable(cmd string) string {
+	if w, ok := splitWrapper(cmd); ok {
+		cmd = w.orig // the hook, not the demurrage binary that wraps it
+	}
 	for _, f := range strings.Fields(cmd) {
 		f = strings.Trim(f, `'"`)
 		if strings.Contains(f, "=") || f == "env" || f == "timeout" || digits.MatchString(f) && !strings.Contains(f, "/") {

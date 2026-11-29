@@ -183,6 +183,11 @@ func TestFirstExecutableAndMarkers(t *testing.T) {
 			t.Errorf("firstExecutable(%q) = %q, want %q", cmd, got, script)
 		}
 	}
+	for _, cmd := range []string{wrapCmd("/x/demurrage", "sync", script+" arg"), "/x/demurrage run --sync -- " + shQuote(script)} {
+		if got := firstExecutable(cmd); got != script {
+			t.Errorf("a wrapped hook must be scanned, not the wrapper: firstExecutable(%q) = %q", cmd, got)
+		}
+	}
 	if got := firstExecutable("/no/such/file x"); got != "" {
 		t.Errorf("missing file gave %q", got)
 	}
