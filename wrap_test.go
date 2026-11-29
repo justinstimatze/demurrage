@@ -1,6 +1,12 @@
 package main
 
-import "testing"
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
 
 func TestRedactCmd(t *testing.T) {
 	cases := map[string]string{
@@ -48,5 +54,73 @@ func TestRedactCmdSecretFlags(t *testing.T) {
 		if got := redactCmd(in); got != want {
 			t.Errorf("redactCmd(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+// awkward are hook commands whose quoting a wrapper must carry through unchanged.
+var awkward = []string{
+	"plain.sh", "it's quoted", `a "b" $c`, "x\ny", "echo hi # trailing comment", `printf '%s\n' "$(date)"`,
+	`back\slash`, "a && b || c; d", "''", `'\''`,
+}
+
+func TestWrapperRoundTripsEveryQuoting(t *testing.T) {
+	for _, exe := range []string{"/usr/bin/demurrage", "/home/u/My Tools/demurrage", "/o'dd/demurrage"} {
+		for _, c := range awkward {
+			w, ok := splitWrapper(wrapCmd(exe, "sync", c))
+			if !ok || w.orig != c || w.exe != exe || w.mode != "sync" || w.legacy {
+				t.Errorf("exe %q cmd %q: got %+v ok %v", exe, c, w, ok)
+			}
+		}
+	}
+}
+
+func TestSplitWrapperRefusesLookalikes(t *testing.T) {
+	for _, c := range []string{
+		"x/demurrage run -- 'a' 'b'",
+		"x/demurrage run -- 'a'; rm -rf y",
+		"cd /p && x/demurrage run -- 'a'",
+		"if [ -x '/d' ]; then '/d' run --sync -- 'a'; else eval 'b'; fi",
+		"if [ -x '/d' ]; then '/e' run --sync -- 'a'; else eval 'a'; fi",
+		"if [ -x '/d' ]; then '/d' run --sync -- 'a'; else eval 'a'; fi; rm x",
+	} {
+		if w, ok := splitWrapper(c); ok {
+			t.Errorf("%q read as a wrapper: %+v", c, w)
+		}
+	}
+	if w, ok := splitWrapper("/old/demurrage run --sync -- 'a.sh'"); !ok || !w.legacy || w.orig != "a.sh" {
+		t.Errorf("legacy form: %+v %v", w, ok)
+	}
+}
+
+// TestWrapperRunsFromASpacedPathAndFallsBack runs the wrapper text the way Claude Code does.
+func TestWrapperRunsFromASpacedPathAndFallsBack(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "My Tools")
+	os.MkdirAll(dir, 0o755)
+	exe := filepath.Join(dir, "demurrage")
+	b, err := os.ReadFile(builtBin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(exe, b, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	log := filepath.Join(t.TempDir(), "hooks.jsonl")
+	sh := func(c string) (string, int) {
+		cmd := exec.Command("sh", "-c", c)
+		cmd.Env = append(os.Environ(), "DEMURRAGE_LOG="+log)
+		cmd.Stdin = strings.NewReader(`{"hook_event_name":"PreToolUse"}`)
+		out, _ := cmd.CombinedOutput()
+		return string(out), cmd.ProcessState.ExitCode()
+	}
+	hook := "echo blocked >&2; exit 2 # deny"
+	if out, code := sh(wrapCmd(exe, "sync", hook)); code != 2 || !strings.Contains(out, "blocked") {
+		t.Errorf("spaced path: %d %q", code, out)
+	}
+	if raw, _ := os.ReadFile(log); !strings.Contains(string(raw), `"exit":2`) {
+		t.Errorf("the run wasn't logged: %s", raw)
+	}
+	os.Remove(exe)
+	if out, code := sh(wrapCmd(exe, "sync", hook)); code != 2 || !strings.Contains(out, "blocked") {
+		t.Errorf("with the binary gone the hook must still run and block: %d %q", code, out)
 	}
 }

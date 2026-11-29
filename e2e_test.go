@@ -357,7 +357,7 @@ func TestInstallApplyWrapsEveryCommandHookAndOnlyThose(t *testing.T) {
 		t.Fatalf("hook count changed: %d to %d", len(before), len(after))
 	}
 	for k, orig := range before {
-		want := builtBin + " run --" + map[bool]string{false: "sync", true: "async"}[asyncs[k]] + " -- " + shQuote(orig)
+		want := wrapCmd(builtBin, map[bool]string{false: "sync", true: "async"}[asyncs[k]], orig)
 		if after[k] != want {
 			t.Errorf("%s = %q, want %q", k, after[k], want)
 		}
@@ -627,10 +627,10 @@ func TestInstallRecordsAsyncAndUpgradesOlderWrappers(t *testing.T) {
 	}
 	got := commands(t, p)
 	want := map[string]string{
-		"Stop/0/0": "/old/demurrage run --async -- 'a.sh'",
-		"Stop/0/1": "/old/demurrage run --sync -- 'b.sh'",
-		"Stop/0/2": "/old/demurrage run --async -- 'c.sh'",
-		"Stop/0/3": builtBin + " run --async -- 'd.sh'",
+		"Stop/0/0": wrapCmd("/old/demurrage", "async", "a.sh"),
+		"Stop/0/1": wrapCmd("/old/demurrage", "sync", "b.sh"),
+		"Stop/0/2": wrapCmd("/old/demurrage", "async", "c.sh"),
+		"Stop/0/3": wrapCmd(builtBin, "async", "d.sh"),
 	}
 	for k, w := range want {
 		if got[k] != w {

@@ -40,9 +40,9 @@ Five flags change the output. `-days` sets how many days back to count transcrip
 
 Transcripts name a hook only as `command hook N` in some records, and they record a duration for only one `Stop` hook per turn. The wrapper fixes both.
 
-1. Install the binary in a stable place, as above. The wrapper calls it by absolute path, so if you delete it every wrapped hook fails with exit 127.
+1. Install the binary in a stable place, as above. The wrapper calls it by absolute path. If you delete it, each wrapped hook runs as written and nothing is logged.
 2. Run `demurrage install`. It prints one line per settings file with the command hooks it would wrap, and writes nothing.
-3. Run `demurrage install --apply`. It copies each file to `<file>.pre-demurrage`, then rewrites each command hook as `demurrage run --sync -- '<original command>'`, or `--async` for a hook marked async. Each file's keys are now sorted alphabetically. New sessions use the wrapped hooks.
+3. Run `demurrage install --apply`. It copies each file to `<file>.pre-demurrage`, then rewrites each command hook as `if [ -x '<binary>' ]; then '<binary>' run --sync -- '<original command>'; else eval '<original command>'; fi`, with `--async` for a hook marked async. The `else` branch runs your hook unchanged if the binary is gone. A wrapper from an earlier version, without that branch, is upgraded. Each file's keys are now sorted alphabetically. New sessions use the wrapped hooks.
 
 Each run appends one line to `~/.local/state/demurrage/hooks.jsonl`: the command, event, session, tool name, wall time, CPU time, peak memory, exit code, output size, and the length and hash of any text the hook put into context. The log never holds stdin, stdout or stderr text. In the logged command, `<redacted>` replaces each `NAME=value` value, the value of a flag named for a secret (`--token`, `--api-key`, `--password` and the like) and a bearer token. A secret passed any other way, such as a bare positional argument, is logged as written. Set `DEMURRAGE_LOG` to write it somewhere else.
 
@@ -50,7 +50,7 @@ The wrapper passes stdin, stdout, stderr and the exit code through unchanged and
 
 Install covers `~/.claude/settings.json` and the project settings files that git doesn't track: `.claude/settings.local.json`, and a `.claude/settings.json` outside version control. It finds projects from the working directories in your last 30 days of transcripts, and checks each directory and its parents up to your home directory. A file git tracks is committed for everyone on the project, so install lists it as `tracked, left alone` and never rewrites it. `demurrage hooks` lists the hooks in those files under `unwrapped`, so you can see what the wrapper can't measure. Pass `--user-only` to touch `~/.claude/settings.json` alone, or `--settings PATH` to touch exactly one file.
 
-A rewritten local file holds the absolute path to the `demurrage` binary. If you move or delete the binary, every hook in those files fails with exit 127 until you run `demurrage uninstall --apply` or install again from the new location. Plugin hooks aren't in any settings file, so the wrapper doesn't cover them.
+A rewritten local file holds the absolute path to the `demurrage` binary. If you move or delete the binary, those hooks run unwrapped and unlogged until you run `demurrage uninstall --apply` or install again from the new location. Plugin hooks aren't in any settings file, so the wrapper doesn't cover them.
 
 To undo it, run `demurrage uninstall --apply`. It unwraps every hook it wrapped, in the same set of files.
 

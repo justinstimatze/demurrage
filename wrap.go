@@ -270,11 +270,32 @@ func appendLog(r hookRun) {
 
 func shQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
+// shUnquote reads s as exactly one word in the form shQuote writes: single-quoted runs joined by \'.
+// Anything else, such as two words or an unquoted tail, is refused.
 func shUnquote(s string) (string, bool) {
-	if len(s) < 2 || s[0] != '\'' || s[len(s)-1] != '\'' {
-		return "", false
+	w, rest, ok := shWord(s)
+	return w, ok && rest == ""
+}
+
+// shWord reads one shQuote-form word from the front of s and returns it and what follows.
+func shWord(s string) (word, rest string, ok bool) {
+	var b strings.Builder
+	for {
+		if !strings.HasPrefix(s, "'") {
+			return "", "", false
+		}
+		end := strings.IndexByte(s[1:], '\'')
+		if end < 0 {
+			return "", "", false
+		}
+		b.WriteString(s[1 : 1+end])
+		s = s[2+end:]
+		if !strings.HasPrefix(s, `\''`) {
+			return b.String(), s, true
+		}
+		b.WriteByte('\'')
+		s = s[2:]
 	}
-	return strings.ReplaceAll(s[1:len(s)-1], `'\''`, "'"), true
 }
 
 // rewriteHooks calls fn on every command-type hook in a parsed settings.json and returns how many it changed.
@@ -306,28 +327,59 @@ func rewriteHooks(settings map[string]any, fn func(cmd string, async bool) (stri
 	return n
 }
 
-// wrapper is a command that `demurrage install` produced, taken apart.
+// wrapper is a command that `demurrage install` produced, taken apart. legacy marks the older form,
+// which has no fallback for a missing binary.
 type wrapper struct {
 	exe, mode, orig string
+	legacy          bool
 }
 
-// splitWrapper reads "<exe>/demurrage run [--async|--sync] -- '<original>'".
+// wrapCmd is the command install writes. When the binary is gone the hook still runs as written, so
+// a blocking hook keeps blocking; the shell would otherwise exit 127, which Claude Code doesn't block on.
+func wrapCmd(exe, mode, orig string) string {
+	return "if [ -x " + shQuote(exe) + " ]; then " + shQuote(exe) + " run --" + mode + " -- " + shQuote(orig) +
+		"; else eval " + shQuote(orig) + "; fi"
+}
+
+// splitWrapper reads what wrapCmd writes, and the older "<exe>/demurrage run [--async|--sync] -- '<original>'".
+// It accepts nothing looser, so a user's own command that merely resembles one is left alone.
 func splitWrapper(c string) (wrapper, bool) {
+	if rest, ok := strings.CutPrefix(c, "if [ -x "); ok {
+		exe, rest, ok := shWord(rest)
+		if !ok {
+			return wrapper{}, false
+		}
+		for _, mode := range []string{"sync", "async"} {
+			tail, ok := strings.CutPrefix(rest, " ]; then "+shQuote(exe)+" run --"+mode+" -- ")
+			if !ok {
+				continue
+			}
+			orig, after, ok := shWord(tail)
+			if ok && after == "; else eval "+shQuote(orig)+"; fi" {
+				return wrapper{exe: exe, mode: mode, orig: orig}, true
+			}
+		}
+		return wrapper{}, false
+	}
 	for _, m := range []struct{ marker, mode string }{{" run -- ", ""}, {" run --async -- ", "async"}, {" run --sync -- ", "sync"}} {
 		i := strings.Index(c, m.marker)
 		if i <= 0 {
 			continue
 		}
-		f := strings.Fields(c[:i])
-		if len(f) == 0 || !strings.HasSuffix(f[0], "demurrage") {
+		exe := c[:i]
+		if strings.ContainsAny(exe, " \t\n'\"") || !strings.HasSuffix(exe, "demurrage") {
 			continue
 		}
 		if orig, ok := shUnquote(c[i+len(m.marker):]); ok {
-			return wrapper{exe: c[:i], mode: m.mode, orig: orig}, true
+			return wrapper{exe: exe, mode: m.mode, orig: orig, legacy: true}, true
 		}
 	}
 	return wrapper{}, false
 }
+
+// looksWrapped catches a command that names demurrage run but that splitWrapper can't read, such as
+// one edited by hand. install leaves it alone rather than wrapping it twice.
+var looksWrapped = regexp.MustCompile(`demurrage'? run --`)
 
 // installCmd wraps (or unwraps) every command hook in the user's settings.json and in the untracked
 // project settings files. Without --apply it only counts.
@@ -409,15 +461,15 @@ func installFile(path, exe string, uninstall, apply bool) int {
 			mode = "async"
 		}
 		if wrapped {
-			if w.mode == mode {
+			if w.mode == mode && !w.legacy {
 				return "", false
 			}
-			return w.exe + " run --" + mode + " -- " + shQuote(w.orig), true // wrapped by an older version, or the hook's async setting changed
+			return wrapCmd(w.exe, mode, w.orig), true // the older form, or the hook's async setting changed
 		}
-		if strings.Contains(c, " run -- ") && strings.Contains(c, "demurrage") {
-			return "", false // a wrapper this parser can't read; leave it alone
+		if looksWrapped.MatchString(c) {
+			return "", false
 		}
-		return exe + " run --" + mode + " -- " + shQuote(c), true
+		return wrapCmd(exe, mode, c), true
 	})
 	verb := map[bool]string{false: "wrap", true: "unwrap"}[uninstall]
 	fmt.Printf("%s: %d command hooks to %s\n", path, n, verb)
