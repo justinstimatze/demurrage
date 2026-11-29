@@ -171,9 +171,14 @@ func TestInstallAbortsWhenTheFileChangesUnderIt(t *testing.T) {
 
 func TestRedactCmdAuditShapes(t *testing.T) {
 	for in, want := range map[string]string{
-		`API_TOKEN="a b c" ./hook`: `API_TOKEN=<redacted> ./hook`,
-		`X='s3cret'; ./hook`:       `X=<redacted>; ./hook`,
-		`A=1;./hook`:               `A=<redacted>;./hook`,
+		`curl 'https://x.io/v1?api_key=abc123&page=2'`:   `curl 'https://x.io/v1?api_key=<redacted>&page=<redacted>'`,
+		`curl "https://x.io/?q=a&access-token=t0k#f"`:    `curl "https://x.io/?q=a&access-token=<redacted>#f"`,
+		`mysql -u root -phunter2 db < x.sql`:             `mysql -u root -p<redacted> db < x.sql`,
+		`ssh -p2222 host`:                                `ssh -p2222 host`,
+		`mkdir -p /a/b && mysqldump -proot db`:           `mkdir -p /a/b && mysqldump -p<redacted> db`,
+		`API_TOKEN="a b c" ./hook`:                       `API_TOKEN=<redacted> ./hook`,
+		`X='s3cret'; ./hook`:                             `X=<redacted>; ./hook`,
+		`A=1;./hook`:                                     `A=<redacted>;./hook`,
 		`curl -H 'Authorization: Basic dXNlcjpwdw==' u`:  `curl -H 'Authorization: <redacted>' u`,
 		`curl -H "Authorization: token ghx" u`:           `curl -H "Authorization: <redacted>" u`,
 		`curl -H 'x-api-key: abc123' u`:                  `curl -H 'x-api-key: <redacted>' u`,

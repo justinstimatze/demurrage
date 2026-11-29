@@ -678,6 +678,11 @@ var (
 	// urlUserinfo is the user:password@ part of a URL.
 	urlUserinfo = regexp.MustCompile(`(?i)\b([a-z][a-z0-9+.-]*://)[^/\s@'"]+@`)
 
+	// queryParam is a URL query parameter whose name says it carries a secret: `?api_key=abc`, `&sig=abc`.
+	queryParam = regexp.MustCompile(`(?i)([?&](?:[a-z0-9]+[-_])*(?:token|key|apikey|secret|password|pass|pwd|auth|sig|signature)(?:[-_][a-z0-9]+)*=)[^&\s'"#]+`)
+	// mysqlPass is the MySQL family's -pSECRET, attached to the flag. Only after one of those programs,
+	// since -p means a port or "parents" elsewhere.
+	mysqlPass = regexp.MustCompile(`(\b(?:mysql|mysqldump|mysqladmin|mariadb|mariadb-dump)\b[^;&|]*?\s-p)([^\s'"]+)`)
 	// userFlag is curl-style -u user:password or --user user:password; the user name stays.
 	userFlag = regexp.MustCompile(`(^|[\s'"])(-u|--user)(=|\s+)([^\s'":]+):[^\s'"]+`)
 
@@ -692,6 +697,8 @@ func redactCmd(c string) string {
 	c = keyHeader.ReplaceAllString(c, "${1}${2}<redacted>")
 	c = urlUserinfo.ReplaceAllString(c, "${1}<redacted>@")
 	c = userFlag.ReplaceAllString(c, "${1}${2}${3}${4}:<redacted>")
+	c = queryParam.ReplaceAllString(c, "${1}<redacted>")
+	c = mysqlPass.ReplaceAllString(c, "${1}<redacted>")
 	c = envAssign.ReplaceAllString(c, "${1}${2}=<redacted>")
 	c = secretFlag.ReplaceAllString(c, "${1}${2}${3}<redacted>")
 	c = bearer.ReplaceAllString(c, "${1}<redacted>")
