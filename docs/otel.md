@@ -1,24 +1,18 @@
 # Send hook runs to an OpenTelemetry backend
 
-`demurrage export` sends the hook log to any OTLP/HTTP backend as one span per hook run and as per-hook metrics. A backend gives you what the text report can't: a trend over days, and a chart of what each hook costs. The spans show what happened in one turn. The metrics answer which hooks to change, and the dashboard in `contrib/grafana/` is built on them.
+`demurrage export` sends the hook log to any OTLP/HTTP backend as one span per hook run and as per-hook metrics. A backend gives you what the text report can't: a trend over days, and a chart of what each hook costs. The spans show what happened in one turn. The metrics answer which hooks to change, and the example Grafana dashboard in `contrib/grafana/` is built on them.
 
 ## Before you begin
 
-Run `demurrage install --apply` so the hook log exists. The simplest backend is Grafana's all-in-one container, which `demurrage dashboard` manages. It needs Docker and about 1 GB of memory, so run it only while you browse:
+Run `demurrage install --apply` so the hook log exists. Then pick a backend. It must take OTLP/HTTP for metrics too. Jaeger takes only traces, so `demurrage export` against it reports a metrics error on every pass.
+
+To try it locally, Grafana's all-in-one image needs Docker and about 1 GB of memory:
 
 ```bash
-demurrage dashboard up
+docker run -d --name lgtm -p 127.0.0.1:3000:3000 -p 127.0.0.1:4318:4318 grafana/otel-lgtm
 ```
 
-`up` starts the container, creating it the first time from a pinned `grafana/otel-lgtm` image, with a data volume and a 1.5 GB cap. Its ports, 3000 for Grafana and 4318 for OTLP, bind to 127.0.0.1 only. It then sends the last seven days of the log, imports the dashboard in `contrib/grafana/` and prints its address. Grafana is at `http://127.0.0.1:3000`, user `admin`. The password is generated on the first `up` and kept in `~/.config/demurrage/grafana-admin` (mode 0600). A container created before that file existed still has the password `admin`, and `up` changes it. When you're done:
-
-```bash
-demurrage dashboard down
-```
-
-`down` stops the container and frees the memory. The data stays in the volume, and the next `up` sends only what was logged since. `DEMURRAGE_GRAFANA` points `up` at a Grafana that is not on port 3000.
-
-To use another backend, it must accept OTLP/HTTP for metrics as well as traces. Jaeger accepts traces only, so `demurrage export` against it reports an error for the metrics on every pass.
+That image lets anyone who reaches port 3000 in as an admin without a login, so keep the ports on 127.0.0.1 as above. Grafana is then at `http://127.0.0.1:3000`. To see the dashboard, import `contrib/grafana/demurrage-hooks.json` under Dashboards, New, Import. `docker stop lgtm` frees the memory when you're done.
 
 ## Export once
 
@@ -47,7 +41,7 @@ All metrics carry `claude_code.hook.event`, `claude_code.hook.name` and `claude_
 
 ## Keep it running
 
-Only do this if the machine has memory to spare for a backend that never stops. Otherwise use `demurrage dashboard up` when you want to look.
+Only do this if the machine has memory to spare for a backend that never stops. Otherwise start the backend and run `demurrage export -since 168h` when you want to look.
 
 The wrapper never sends anything itself, so a hook doesn't wait on a network call. Nothing reaches the backend until `demurrage export` runs, so run it on a loop:
 
@@ -85,5 +79,5 @@ A span's status is an error when the hook was killed or not found (exit 143, 137
 ## Limits
 
 - A first export of a large log is the heavy one: replaying about 324,000 runs took 1.25 GB of memory for 5 seconds, so memory grows with the number of runs replayed. Use `-since` to bound it.
-- Tempo search in `dashboard up` hasn't been tested. The metrics and the dashboard are, so use those there, and use Jaeger to browse individual traces.
+- Tempo search hasn't been tested. The metrics and the example dashboard have, so use those in Grafana, and Jaeger to browse individual traces.
 - Plugin hooks and hooks in committed project settings files aren't wrapped, so they send nothing.

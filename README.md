@@ -8,7 +8,7 @@ A hook's output enters the model's context and is read again on every later turn
 
 demurrage runs on Linux and macOS. Windows is unsupported. You need Go 1.26 or later and Claude Code transcripts in `~/.claude/projects`. It was tested against Claude Code 2.1.332. The transcript format is undocumented, and a Claude Code release can change it.
 
-Nothing leaves your machine. demurrage reads local files and writes a local log, and only `demurrage export` and `demurrage dashboard` send anything: to the OTLP endpoint you name, or to a container on 127.0.0.1.
+Nothing leaves your machine. demurrage reads local files and writes a local log, and only `demurrage export` sends anything, to the OTLP endpoint you name.
 
 Install the binary:
 
@@ -104,7 +104,7 @@ If a rule file can't be read, the hook runs, and the log line carries `state_err
 
 ## Next steps
 
-- Run `demurrage dashboard up` to browse hook cost in a local Grafana, and `demurrage dashboard down` when you're done. See `docs/otel.md`.
+- Send the hook log to an OpenTelemetry backend with `demurrage export`, and import the example Grafana dashboard. See `docs/otel.md`.
 - Read `docs/recommendations.md` for a worked example: one day on a heavy setup, and the changes it led to.
 - Read `docs/roadmap.md` for what the report doesn't measure yet.
 

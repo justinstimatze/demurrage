@@ -82,7 +82,7 @@ func withTempHome(m *testing.M) int {
 	defer os.RemoveAll(home)
 	realHome = os.Getenv("HOME")
 	os.Setenv("HOME", home)
-	for _, k := range []string{"DEMURRAGE_LOG", "DEMURRAGE_SELECT_DIR", "DEMURRAGE_SELECT_CONFIG", "DEMURRAGE_GRAFANA", "CLAUDE_CODE_SESSION_ID"} {
+	for _, k := range []string{"DEMURRAGE_LOG", "DEMURRAGE_SELECT_DIR", "DEMURRAGE_SELECT_CONFIG", "CLAUDE_CODE_SESSION_ID"} {
 		os.Unsetenv(k)
 	}
 	return m.Run()

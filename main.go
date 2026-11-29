@@ -21,7 +21,6 @@ usage:
   demurrage run [--sync|--async] -- '<command>'            run one hook and log it; install writes this
   demurrage select list|on|off|check [flags]               switch wrapped hooks off and on
   demurrage export [-follow D] [-since D] [-log FILE]      send the hook log over OTLP
-  demurrage dashboard up|down                              a local Grafana with the dashboard (Docker)
   demurrage mcp                                            serve the hook_report tool over stdio
   demurrage help | version
 
@@ -59,8 +58,6 @@ func main() {
 			os.Exit(mcpCmd(os.Args[2:]))
 		case "hooks":
 			os.Exit(hooksCmd(os.Args[2:]))
-		case "dashboard":
-			os.Exit(dashboardCmd(os.Args[2:]))
 		case "export":
 			os.Exit(exportCmd(os.Args[2:]))
 		case "install":
