@@ -121,6 +121,25 @@ func TestGateFailsOpenAndProtectedAlwaysRuns(t *testing.T) {
 	}
 }
 
+func TestGateRunsAnOffHookWhenConfigIsUnreadable(t *testing.T) {
+	selectEnv(t)
+	writeRules(t, globalFile(), rule{Match: "git-leak-guard.sh", Action: "off"})
+	os.WriteFile(selectConfigPath(), []byte(`{"protected":[`), 0o600)
+	skip, _, stateErr := gate("PreToolUse", "/h/git-leak-guard.sh", "s", "")
+	if skip || !strings.Contains(stateErr, "select.json") {
+		t.Errorf("an unreadable protected list must run the hook and say why: skip %v err %q", skip, stateErr)
+	}
+}
+
+func TestWrapperPassesExitTwoWhenConfigIsCorrupt(t *testing.T) {
+	env, _ := selectEnv(t)
+	writeRules(t, globalFile(), rule{Match: "echo*", Action: "off"})
+	os.WriteFile(selectConfigPath(), []byte("{oops"), 0o600)
+	if out, code := runGated(t, env, "s", "/p", "echo blocked; exit 2"); code != 2 || !strings.Contains(out, "blocked") {
+		t.Errorf("a gate that can't read its protected list must still run and block: %d %q", code, out)
+	}
+}
+
 // runGated runs the built wrapper on `sh -c <script>` with a hook payload on stdin.
 func runGated(t *testing.T, env []string, session, cwd, script string) (string, int) {
 	t.Helper()
@@ -255,6 +274,12 @@ func TestSelectCommandsEditStateAndRefuseProtected(t *testing.T) {
 	}
 	if out, code := sel("off", "git-leak-guard.sh", "--session", "s1", "--settings", settings); code == 0 || !strings.Contains(out, "protected") {
 		t.Errorf("protected hook must be refused: %d %s", code, out)
+	}
+	if out, code := sel("off", "*", "--global", "--settings", settings); code == 0 || !strings.Contains(out, "PreToolUse | git-leak-guard.sh") || !strings.Contains(out, "--force") {
+		t.Errorf("a glob that reaches a blocking gate must be refused and name it: %d %s", code, out)
+	}
+	if rf, _ := readRules(globalFile()); len(rf.Rules) != 0 {
+		t.Errorf("a refused off writes nothing: %+v", rf)
 	}
 	if out, code := sel("off", "x.sh"); code != 2 || !strings.Contains(out, "--session") {
 		t.Errorf("a scope is required: %d %s", code, out)

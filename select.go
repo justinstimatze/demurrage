@@ -237,11 +237,24 @@ func gate(event, cmd, session, cwd string) (skip bool, note string, stateErr str
 	if !d.off {
 		return false, "", stateErr
 	}
-	if cfg, err := readConfig(); err == nil && cfg.isProtected(event, cmd) {
+	cfg, err := readConfig()
+	if err != nil {
+		// Without the protected list, an off rule can't be checked against it, so the hook runs.
+		msg := selectConfigPath() + ": " + err.Error()
+		if stateErr != "" {
+			msg = stateErr + "; " + msg
+		}
+		return false, "", msg
+	}
+	if cfg.isProtected(event, cmd) {
 		return false, "", stateErr // a protected hook always runs, even if a stray rule says off
 	}
 	return true, d.source(), stateErr
 }
+
+// blockingEvents are the events whose hooks can stop a tool call. `select off` refuses to switch one
+// off without --force.
+var blockingEvents = map[string]bool{"PreToolUse": true, "PermissionRequest": true}
 
 // selectCmd is `demurrage select list|on|off|check`.
 func selectCmd(args []string) int {
@@ -396,7 +409,7 @@ func selectSet(action string, args []string) int {
 	global := fs.Bool("global", false, "apply to every session")
 	forDur := fs.Duration("for", 0, "expire after this long (for example 1h)")
 	reason := fs.String("reason", "", "why")
-	force := fs.Bool("force", false, "switch off a protected hook")
+	force := fs.Bool("force", false, "write an off rule that matches a protected hook or a PreToolUse or PermissionRequest hook")
 	settings := fs.String("settings", defaultSettings(), "settings.json to check protected hooks against")
 	// flags may follow the match, as in `select off X --session S`
 	var match string
@@ -449,11 +462,28 @@ func selectSet(action string, args []string) int {
 			return 1
 		}
 		if hs, err := settingsHooks(*settings); err == nil {
+			var protected, blocking []string
 			for _, h := range hs {
-				if (rule{Match: match}).matches(h.event, h.cmd) && cfg.isProtected(h.event, h.cmd) {
-					fmt.Fprintf(os.Stderr, "demurrage select: %s matches a protected hook (%s). Protected hooks always run. Use --force to write the rule anyway, though the gate will still run it.\n", match, hookLabel(h.event, h.cmd))
-					return 1
+				if !(rule{Match: match}).matches(h.event, h.cmd) {
+					continue
 				}
+				name := h.event + " | " + hookLabel(h.event, h.cmd)
+				switch {
+				case cfg.isProtected(h.event, h.cmd):
+					protected = append(protected, name)
+				case blockingEvents[h.event]:
+					blocking = append(blocking, name)
+				}
+			}
+			if len(protected) > 0 {
+				fmt.Fprintf(os.Stderr, "demurrage select: %s matches protected hooks, which always run:\n  %s\n", match, strings.Join(protected, "\n  "))
+			}
+			if len(blocking) > 0 {
+				fmt.Fprintf(os.Stderr, "demurrage select: %s matches hooks that can block a tool call:\n  %s\n", match, strings.Join(blocking, "\n  "))
+			}
+			if len(protected)+len(blocking) > 0 {
+				fmt.Fprintln(os.Stderr, "Nothing written. Narrow the match, or use --force to write the rule anyway (protected hooks still run).")
+				return 1
 			}
 		}
 	}
