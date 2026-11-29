@@ -589,7 +589,7 @@ func installFile(path, bak, exe string, uninstall, apply bool) int {
 		}
 		return wrapCmd(exe, mode, c), true
 	})
-	verb := map[bool]string{false: "wrap", true: "unwrap"}[uninstall]
+	verb := map[bool]string{false: "wrap or update", true: "unwrap"}[uninstall]
 	fmt.Printf("%s: %d command hooks to %s\n", path, n, verb)
 	if !apply || n == 0 {
 		return 0

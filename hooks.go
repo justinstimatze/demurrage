@@ -49,6 +49,7 @@ type recentStats struct {
 	Runs   int     `json:"runs"`
 	MeanMs int64   `json:"mean_ms"`
 	P95Ms  int64   `json:"p95_ms"`
+	Async  int     `json:"async,omitempty"` // runs in the last hour that ran async
 }
 
 // eventReport is how long a whole event made the session wait: per event instance, its slowest
@@ -172,10 +173,12 @@ func indexByte(s string, b byte) int {
 func findingsFor(r hookReport) []finding {
 	var fs []finding
 	mean := r.WallMs.Mean
+	fixed := false
 	if r.Recent != nil && r.Recent.Runs >= 3 {
 		mean = r.Recent.MeanMs // judge by the last hour, so a hook that was fixed stops being reported
+		fixed = r.Recent.Async == r.Recent.Runs // made async: every recent run left the turn alone
 	}
-	if r.Mode != "async" && mean > slowMeanMs && r.HeldUpMs >= slowTotalMs {
+	if r.Mode != "async" && !fixed && mean > slowMeanMs && r.HeldUpMs >= slowTotalMs {
 		fs = append(fs, finding{"slow-foreground", fmt.Sprintf("averages %d ms (window %d ms over %d runs) and held up %s by %d s; async would take it off the turn if nothing waits on its output", mean, r.WallMs.Mean, r.Runs, r.Event, r.HeldUpMs/1000)})
 	}
 	if r.Killed > 0 {
@@ -202,6 +205,7 @@ type runRef struct {
 	start      int64 // ms since the epoch
 	wall       int64
 	async      bool
+	unknown    bool // logged by an older wrapper that recorded no mode
 }
 
 // criticalPaths reads the log a second time to work out, per event instance, which foreground hook
@@ -216,6 +220,7 @@ func criticalPaths(path string, since, recentSince time.Time) criticalPath {
 	var refs []runRef
 	asyncKeys := map[string]bool{} // a hook seen async is async in its runs logged without a mode too
 	recentWalls := map[string][]int64{}
+	recentAsync := map[string]int{}
 	sc := bufio.NewScanner(f)
 	sc.Buffer(make([]byte, 1<<20), 16<<20)
 	for sc.Scan() {
@@ -241,9 +246,12 @@ func criticalPaths(path string, since, recentSince time.Time) criticalPath {
 		if r.Skipped {
 			continue
 		}
-		refs = append(refs, runRef{key: key, group: r.Session + "\x00" + ev + "\x00" + r.Tool, start: t.UnixMilli(), wall: r.WallMs, async: r.Mode == "async"})
+		refs = append(refs, runRef{key: key, group: r.Session + "\x00" + ev + "\x00" + r.Tool, start: t.UnixMilli(), wall: r.WallMs, async: r.Mode == "async", unknown: r.Mode == ""})
 		if !t.Before(recentSince) {
 			recentWalls[key] = append(recentWalls[key], r.WallMs)
+			if r.Mode == "async" {
+				recentAsync[key]++
+			}
 		}
 	}
 	for k, w := range recentWalls {
@@ -252,7 +260,7 @@ func criticalPaths(path string, since, recentSince time.Time) criticalPath {
 		for _, x := range w {
 			tot += x
 		}
-		cp.recent[k] = &recentStats{Hours: recentWindow.Hours(), Runs: len(w), MeanMs: tot / int64(len(w)), P95Ms: w[min(len(w)-1, len(w)*95/100)]}
+		cp.recent[k] = &recentStats{Hours: recentWindow.Hours(), Runs: len(w), MeanMs: tot / int64(len(w)), P95Ms: w[min(len(w)-1, len(w)*95/100)], Async: recentAsync[k]}
 	}
 	sort.Slice(refs, func(i, j int) bool {
 		if refs[i].group != refs[j].group {
@@ -269,7 +277,7 @@ func criticalPaths(path string, since, recentSince time.Time) criticalPath {
 		var top, second int64 = -1, 0
 		topKey := ""
 		for _, r := range refs[i:j] {
-			if r.async || asyncKeys[r.key] {
+			if r.async || r.unknown && asyncKeys[r.key] {
 				continue
 			}
 			switch {

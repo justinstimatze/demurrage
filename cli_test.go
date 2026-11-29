@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -87,5 +89,45 @@ func TestHooksJSONPrintsRedactedAsWritten(t *testing.T) {
 	out, err := exec.Command(builtBin, "hooks", "-log", log).Output()
 	if err != nil || !strings.Contains(string(out), "<redacted>") || strings.Contains(string(out), `\u003c`) {
 		t.Errorf("err %v out %s", err, out)
+	}
+}
+
+func TestHooksKeepsForegroundHistoryAfterAHookTurnsAsync(t *testing.T) {
+	log := filepath.Join(t.TempDir(), "hooks.jsonl")
+	var b strings.Builder
+	line := func(at time.Time, mode string) {
+		fmt.Fprintf(&b, `{"ts":"%s","event":"Stop","session":"s","cmd":"sleep 3","wall_ms":3000,"exit":0,"mode":"%s"}`+"\n", at.UTC().Format(time.RFC3339Nano), mode)
+	}
+	base := time.Now().Add(-3 * time.Hour)
+	for i := 0; i < 24; i++ {
+		line(base.Add(time.Duration(i)*time.Minute), "sync")
+	}
+	for i := 0; i < 3; i++ {
+		line(time.Now().Add(-time.Duration(10+i)*time.Minute), "async")
+	}
+	os.WriteFile(log, []byte(b.String()), 0o600)
+	out, err := exec.Command(builtBin, "hooks", "-log", log).Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rep struct {
+		Hooks []struct {
+			Mode     string `json:"mode"`
+			HeldUpMs int64  `json:"held_up_ms"`
+			Recent   struct {
+				Async int `json:"async"`
+			} `json:"recent"`
+			Findings []struct{ Rule string } `json:"findings"`
+		} `json:"hooks"`
+	}
+	if err := json.Unmarshal(out, &rep); err != nil || len(rep.Hooks) != 1 {
+		t.Fatalf("%v %s", err, out)
+	}
+	h := rep.Hooks[0]
+	if h.Mode != "mixed" || h.HeldUpMs < 60000 || h.Recent.Async != 3 || len(h.Findings) != 0 {
+		t.Errorf("want mixed, the 72 s of sync history kept, 3 recent async runs and no slow finding: %+v", h)
+	}
+	if !strings.Contains(string(out), `"held_up_ms": 72000`) {
+		t.Errorf("held up %d", h.HeldUpMs)
 	}
 }

@@ -31,7 +31,7 @@ Hooks of one event run in parallel. Runs of one event in one session that start 
 | Field | What it holds |
 | --- | --- |
 | `event`, `hook` | The event, and the hook's name. |
-| `mode` | `sync`, `async`, `mixed`, or `unknown` for runs wrapped before the wrapper recorded the mode. |
+| `mode` | `sync`, `async`, `mixed`, or `unknown` for runs wrapped before the wrapper recorded the mode. `mixed` usually means the hook was made async inside the window; its earlier foreground runs still count toward `held_up_ms`. |
 | `runs` | Runs that started. |
 | `wall_ms` | `total`, `mean`, `p95` and `max` wall time per run. |
 | `cpu_ms` | User plus system CPU over all runs. |
@@ -41,7 +41,7 @@ Hooks of one event run in parallel. Runs of one event in one session that start 
 | `held_up_ms` | Over the instances where this hook was the slowest foreground hook, how much longer it ran than the next slowest. This is the time removing or backgrounding it would save. |
 | `slowest_in_event` | Instances where this hook was the slowest foreground hook. |
 | `skipped` | Runs a `select` rule switched off. Absent when zero. These runs are in no other figure. |
-| `recent` | The last hour: `hours`, `runs`, `mean_ms` and `p95_ms`. Absent when the hook didn't run in it. |
+| `recent` | The last hour: `hours`, `runs`, `mean_ms`, `p95_ms`, and `async`, how many of those runs were async. Absent when the hook didn't run in it. |
 | `findings` | A list of `rule` and `message`. Absent when there are none. |
 
 ## Findings
@@ -50,7 +50,7 @@ The thresholds are constants at the top of `hooks.go`.
 
 | `rule` | When it applies |
 | --- | --- |
-| `slow-foreground` | A hook not marked async that averages over 2,000 ms and held up its event by at least 60 s in the window. The average is the last hour's once that hour has 3 runs, so a fixed hook stops being reported. |
+| `slow-foreground` | A hook not marked async that averages over 2,000 ms and held up its event by at least 60 s in the window. The average is the last hour's once that hour has 3 runs, and a hook whose runs in that hour were all async isn't reported, so a fixed hook drops out within the hour. |
 | `killed` | Any run was killed. |
 | `failing` | At least 3 runs failed, and they are at least 20% of all runs. |
 | `context-heavy` | At least 10 runs, injecting at least 2,000 characters per run on average. |

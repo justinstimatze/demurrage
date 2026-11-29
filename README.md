@@ -60,7 +60,7 @@ Transcripts name a hook only as `command hook N` in some records, and they recor
 2. Run `demurrage install`. It prints one line per settings file with the command hooks it would wrap, and writes nothing:
 
    ```
-   /home/you/.claude/settings.json: 3 command hooks to wrap
+   /home/you/.claude/settings.json: 3 command hooks to wrap or update
    dry run; pass --apply to write
    ```
 
