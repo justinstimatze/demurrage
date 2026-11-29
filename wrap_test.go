@@ -203,3 +203,23 @@ func TestHookKeyRedacts(t *testing.T) {
 		t.Errorf("a transcript-derived name kept the secret: %q", k)
 	}
 }
+
+func TestRunKeepsTheHookExitWhenStdoutIsClosed(t *testing.T) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Close()
+	log := filepath.Join(t.TempDir(), "hooks.jsonl")
+	cmd := exec.Command(builtBin, "run", "--sync", "--", "echo hi; sleep 0.1; echo more; exit 3")
+	cmd.Env = append(os.Environ(), "DEMURRAGE_LOG="+log)
+	cmd.Stdout = w
+	cmd.Run()
+	w.Close()
+	if code := cmd.ProcessState.ExitCode(); code != 3 {
+		t.Errorf("exit %d, want the hook's 3 (141 is a SIGPIPE death)", code)
+	}
+	if raw, _ := os.ReadFile(log); !strings.Contains(string(raw), `"exit":3`) {
+		t.Errorf("the run wasn't logged: %s", raw)
+	}
+}

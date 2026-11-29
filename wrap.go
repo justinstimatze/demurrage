@@ -13,10 +13,12 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -173,8 +175,12 @@ func runHook(args []string) int {
 		fmt.Fprintln(os.Stderr, "demurrage run:", err)
 		return 127
 	}
-	cmd.Stdout = io.MultiWriter(os.Stdout, out)
-	cmd.Stderr = io.MultiWriter(os.Stderr, errc)
+	// Claude Code may close its end of the pipe early. Catching SIGPIPE turns that into a write error
+	// instead of killing the wrapper, and the tee keeps capturing, so the hook's own exit code is
+	// returned. Notify, unlike Ignore, isn't inherited by the hook.
+	signal.Notify(make(chan os.Signal, 1), syscall.SIGPIPE)
+	cmd.Stdout = &tee{w: os.Stdout, keep: out}
+	cmd.Stderr = &tee{w: os.Stderr, keep: errc}
 
 	start := time.Now()
 	if err := cmd.Start(); err != nil {
@@ -267,6 +273,24 @@ func appendLog(r hookRun) {
 	}
 	defer f.Close()
 	f.Write(append(line, '\n')) // one write call: O_APPEND keeps concurrent hooks' lines whole
+}
+
+// tee passes a hook's output through and keeps a copy. Once w fails it stops writing to w and keeps
+// copying, so the hook is never blocked or cut off by a reader that went away.
+type tee struct {
+	w    io.Writer
+	keep io.Writer
+	dead bool
+}
+
+func (t *tee) Write(p []byte) (int, error) {
+	t.keep.Write(p)
+	if !t.dead {
+		if _, err := t.w.Write(p); err != nil {
+			t.dead = true
+		}
+	}
+	return len(p), nil
 }
 
 func shQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
