@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.1.2 (2026-11-29)
+
+- `demurrage hooks` keeps a hook's foreground history after you make it async. Its earlier runs still count toward `held_up_ms` and the event's wait, where they used to drop to zero, and its `mode` reads `mixed`. The `slow-foreground` finding stops once every run in the last hour was async, and the new `recent.async` field counts those runs.
+- The `install` dry run says "to wrap or update", since it counts hooks whose mode changed.
+- The README lists the flags, install's effects, the redaction rules and the `select` scopes, and asks you to check hook commands for secrets in plain arguments before `--apply`.
+
 ## v0.1.1 (2026-11-29)
 
 - A project settings file's backup records the path it was named from. Where that path ran through a symlink, as every temp path on macOS does, the `.path` file named the resolved file instead.
