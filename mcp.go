@@ -10,7 +10,7 @@ import (
 
 type reportInput struct {
 	Days float64 `json:"days,omitempty" jsonschema:"days of the wrapper log to read; default 1"`
-	Top  int     `json:"top,omitempty" jsonschema:"how many hooks to return, by total wall time; default 25"`
+	Top  int     `json:"top,omitempty" jsonschema:"how many hooks to return, by time held up and then total wall time; default 25"`
 }
 
 // newMCPServer exposes the hook report to an agent as one read-only tool.

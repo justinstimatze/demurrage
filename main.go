@@ -260,6 +260,43 @@ func jsonContext(stdout string) string {
 	return o.H.C
 }
 
+const usageText = `demurrage: what each Claude Code hook costs.
+
+usage:
+  demurrage [-days N] [-top N] [-log FILE] [-labels]       report from transcripts and the hook log
+  demurrage hooks [-days N] [-top N] [-log FILE]           the hook log as JSON, for an agent
+  demurrage install [-apply] [-user-only] [-settings FILE] wrap command hooks; a dry run without -apply
+  demurrage uninstall [-apply] [-user-only] [-settings FILE]
+  demurrage run [--sync|--async] -- '<command>'            run one hook and log it; install writes this
+  demurrage select list|on|off|check [flags]               switch wrapped hooks off and on
+  demurrage export [-follow D] [-since D] [-log FILE]      send the hook log over OTLP
+  demurrage dashboard up|down                              a local Grafana with the dashboard (Docker)
+  demurrage mcp                                            serve the hook_report tool over stdio
+  demurrage help | version
+
+Flags take one dash or two. Run a subcommand with -h for its flags.
+Exit codes: 0 ok, 1 failed, 2 bad usage. run returns the hook's own exit code.
+select check exits 1 when it finds a problem.
+`
+
+// newFlags is a subcommand's flag set, with a usage line in place of flag's "Usage of".
+func newFlags(name, synopsis string) *flag.FlagSet {
+	fs := flag.NewFlagSet(name, flag.ContinueOnError)
+	fs.Usage = func() {
+		fmt.Fprintf(fs.Output(), "usage: demurrage %s %s\n", name, synopsis)
+		fs.PrintDefaults()
+	}
+	return fs
+}
+
+// flagExit is the exit code for a flag parse error: 0 for -h, which already printed the usage, else 2.
+func flagExit(err error) int {
+	if err == flag.ErrHelp {
+		return 0
+	}
+	return 2
+}
+
 func main() {
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
@@ -279,13 +316,28 @@ func main() {
 			os.Exit(installCmd(os.Args[2:], false))
 		case "uninstall":
 			os.Exit(installCmd(os.Args[2:], true))
+		case "help", "-h", "-help", "--help":
+			fmt.Print(usageText)
+			return
+		case "version":
+			fmt.Println("demurrage", buildVersion())
+			return
+		default:
+			if !strings.HasPrefix(os.Args[1], "-") {
+				fmt.Fprintf(os.Stderr, "demurrage: unknown command %q\n\n%s", os.Args[1], usageText)
+				os.Exit(2)
+			}
 		}
 	}
-	days := flag.Int("days", 7, "read transcript records from this many days")
-	top := flag.Int("top", 25, "rows to print")
+	days := flag.Float64("days", 7, "days of transcripts and hook log to read")
+	top := flag.Int("top", 25, "rows to print per table")
 	flag.BoolVar(&showLabels, "labels", false, "name unmatched injections by the first 48 characters of their text (can print private text)")
 	showVersion := flag.Bool("version", false, "print the version and exit")
-	logFile := flag.String("log", logPath(), "hook log written by `demurrage run`")
+	logFile := flag.String("log", logPath(), "the hook log that demurrage run writes")
+	flag.Usage = func() {
+		fmt.Fprint(os.Stderr, usageText+"\nReport flags:\n")
+		flag.PrintDefaults()
+	}
 	flag.Parse()
 	if *showVersion {
 		fmt.Println("demurrage", buildVersion())
@@ -294,7 +346,7 @@ func main() {
 
 	home, _ := os.UserHomeDir()
 	root := filepath.Join(home, ".claude", "projects")
-	since := time.Now().AddDate(0, 0, -*days)
+	since := time.Now().Add(-time.Duration(*days * float64(24*time.Hour)))
 
 	logAggs, logByHash, logLines := readLog(*logFile, since)
 	st, side, files, sideFiles := scanTree(root, since, logByHash)
@@ -316,7 +368,7 @@ func main() {
 	}
 	sort.Slice(rows, func(i, j int) bool { return rows[i].t.cost > rows[j].t.cost })
 
-	fmt.Printf("# Hook context cost, %d transcripts from the last %d days\n\n", files, *days)
+	fmt.Printf("# Hook context cost, %d transcripts from the last %g days\n\n", files, *days)
 	fmt.Printf("injected: tokens the hook put into context. carried: those tokens times the replies that re-read\n")
 	fmt.Printf("them before compaction. cost: input-token equivalents (1 = one fresh input token): the first reply\n")
 	fmt.Printf("pays the cache-write price from its own usage block, later replies pay %.1fx, and a reply that\n", readX)

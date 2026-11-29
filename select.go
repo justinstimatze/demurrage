@@ -7,7 +7,6 @@ package main
 import (
 	"crypto/sha1"
 	"encoding/json"
-	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -348,12 +347,12 @@ func defaultSettings() string {
 }
 
 func selectList(args []string) int {
-	fs := flag.NewFlagSet("select list", flag.ContinueOnError)
+	fs := newFlags("select list", "[--session ID] [--project DIR] [--settings FILE]")
 	session := fs.String("session", "", "session id whose rules apply")
 	project := fs.String("project", "", "project directory whose rules apply")
 	settings := fs.String("settings", defaultSettings(), "settings.json to read hooks from")
 	if err := fs.Parse(args); err != nil {
-		return 2
+		return flagExit(err)
 	}
 	dir := ""
 	if *project != "" {
@@ -417,7 +416,7 @@ func selectList(args []string) int {
 }
 
 func selectSet(action string, args []string) int {
-	fs := flag.NewFlagSet("select "+action, flag.ContinueOnError)
+	fs := newFlags("select "+action, "<hook id or glob> --session ID|--project DIR [--exact]|--global [--for 1h] [--reason TEXT] [--force]")
 	session := fs.String("session", os.Getenv("CLAUDE_CODE_SESSION_ID"), "apply to this session")
 	project := fs.String("project", "", "apply to this project directory and every directory under it")
 	exact := fs.Bool("exact", false, "with --project: apply to that directory only, not the ones under it")
@@ -431,7 +430,7 @@ func selectSet(action string, args []string) int {
 	rest := args
 	for len(rest) > 0 {
 		if err := fs.Parse(rest); err != nil {
-			return 2
+			return flagExit(err)
 		}
 		rest = fs.Args()
 		if len(rest) > 0 {

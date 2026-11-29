@@ -9,6 +9,7 @@ import (
 	"bytes"
 	"crypto/sha1"
 	"encoding/json"
+	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -99,11 +100,20 @@ func runHook(args []string) int {
 		mode = strings.TrimPrefix(args[0], "--")
 		args = args[1:]
 	}
+	const runUsage = "usage: demurrage run [--async|--sync] -- '<command>'"
 	if len(args) > 0 && args[0] == "--" {
 		args = args[1:]
+	} else if len(args) > 0 && strings.HasPrefix(args[0], "-") {
+		// Without --, a leading dash is a flag, never a command to run.
+		if args[0] == "-h" || args[0] == "-help" || args[0] == "--help" {
+			fmt.Println(runUsage)
+			return 0
+		}
+		fmt.Fprintf(os.Stderr, "demurrage run: unknown flag %s\n%s\n", args[0], runUsage)
+		return 2
 	}
 	if len(args) != 1 {
-		fmt.Fprintln(os.Stderr, "usage: demurrage run [--async|--sync] -- '<command>'")
+		fmt.Fprintln(os.Stderr, runUsage)
 		return 2
 	}
 	cmdStr := args[0]
@@ -409,22 +419,21 @@ var looksWrapped = regexp.MustCompile(`demurrage'? run --`)
 // installCmd wraps (or unwraps) every command hook in the user's settings.json and in the untracked
 // project settings files. Without --apply it only counts.
 func installCmd(args []string, uninstall bool) int {
-	apply, userOnly := false, false
+	name := map[bool]string{false: "install", true: "uninstall"}[uninstall]
 	home, _ := os.UserHomeDir()
-	path, explicit := filepath.Join(home, ".claude", "settings.json"), false
-	for i := 0; i < len(args); i++ {
-		switch args[i] {
-		case "--apply":
-			apply = true
-		case "--user-only":
-			userOnly = true
-		case "--settings":
-			if i+1 < len(args) {
-				i++
-				path, explicit = args[i], true
-			}
-		}
+	fs := newFlags(name, "[-apply] [-user-only] [-settings FILE]")
+	applyF := fs.Bool("apply", false, "write the files; without it, only count")
+	userOnlyF := fs.Bool("user-only", false, "skip project settings files")
+	pathF := fs.String("settings", filepath.Join(home, ".claude", "settings.json"), "the one settings file to change, in place of the user file and project files")
+	if err := fs.Parse(args); err != nil {
+		return flagExit(err)
 	}
+	if fs.NArg() > 0 {
+		fmt.Fprintf(os.Stderr, "demurrage %s: unexpected argument %q\n", name, fs.Arg(0))
+		return 2
+	}
+	apply, userOnly, path, explicit := *applyF, *userOnlyF, *pathF, false
+	fs.Visit(func(f *flag.Flag) { explicit = explicit || f.Name == "settings" })
 	exe, err := os.Executable()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)

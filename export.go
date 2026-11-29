@@ -6,7 +6,6 @@ import (
 	"context"
 	"crypto/md5"
 	"crypto/sha256"
-	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -32,12 +31,12 @@ import (
 // exportCmd sends the wrapper log to an OpenTelemetry backend as one span per hook run.
 // It runs outside the hook path, so exporting never adds latency to a hook.
 func exportCmd(args []string) int {
-	fs := flag.NewFlagSet("export", flag.ContinueOnError)
-	logFile := fs.String("log", logPath(), "hook log written by `demurrage run`")
+	fs := newFlags("export", "[-follow D] [-since D] [-log FILE]")
+	logFile := fs.String("log", logPath(), "the hook log that demurrage run writes")
 	follow := fs.Duration("follow", 0, "keep running and export new lines every interval (for example 30s)")
 	since := fs.Duration("since", 0, "skip runs older than this (for example 168h); 0 sends everything")
 	if err := fs.Parse(args); err != nil {
-		return 2
+		return flagExit(err)
 	}
 	if os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT") == "" && os.Getenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT") == "" {
 		fmt.Fprintln(os.Stderr, "demurrage export: set OTEL_EXPORTER_OTLP_ENDPOINT (and OTEL_EXPORTER_OTLP_HEADERS if the backend needs them)")
