@@ -480,7 +480,7 @@ func TestInstalledHookRunsAndIsLogged(t *testing.T) {
 	wrapped := commands(t, p)["Stop/0/0"]
 
 	logf := filepath.Join(t.TempDir(), "l.jsonl")
-	c := exec.Command("bash", "-c", wrapped)
+	c := exec.Command("sh", "-c", wrapped) // the wrapper is POSIX sh, so the test needs no bash
 	c.Env = append(os.Environ(), "DEMURRAGE_LOG="+logf)
 	out, err := c.CombinedOutput()
 	if err != nil || string(out) != "it's fine\n" {

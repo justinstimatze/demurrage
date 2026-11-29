@@ -266,15 +266,22 @@ func TestBuildVersion(t *testing.T) {
 }
 
 func TestVersionFlag(t *testing.T) {
-	out, err := exec.Command(builtBin, "-version").Output()
-	if err != nil || !strings.HasPrefix(string(out), "demurrage ") {
-		t.Errorf("out %q err %v", out, err)
+	bin := filepath.Join(t.TempDir(), "demurrage")
+	build := exec.Command("go", "build", "-ldflags", "-X main.version=v9.9.9", "-o", bin, ".")
+	build.Env = append(os.Environ(), "HOME="+realHome) // the build cache lives under the real HOME
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	for _, arg := range []string{"-version", "version"} {
+		if out, err := exec.Command(bin, arg).Output(); err != nil || string(out) != "demurrage v9.9.9\n" {
+			t.Errorf("%s: out %q err %v", arg, out, err)
+		}
 	}
 }
 
 func TestHookKeyDropsLeadingEnvAssignments(t *testing.T) {
-	got := hookKey("UserPromptSubmit", "RECALL_BIN=<redacted> /home/u/src/recall/bin/recall-agent recall-hook")
-	if got != "UserPromptSubmit | recall-agent recall-hook" {
+	got := hookKey("UserPromptSubmit", "NOTES_BIN=<redacted> /home/u/src/notes/bin/notes-agent notes-hook")
+	if got != "UserPromptSubmit | notes-agent notes-hook" {
 		t.Errorf("got %q", got)
 	}
 	if got := hookKey("Stop", "A=1 B=2 python3 /x/y.py stop"); got != "Stop | y.py stop" {
