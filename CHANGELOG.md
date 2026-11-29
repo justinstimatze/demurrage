@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.1.1 (2026-11-29)
+
+- A project settings file's backup records the path it was named from. Where that path ran through a symlink, as every temp path on macOS does, the `.path` file named the resolved file instead.
+
 ## v0.1.0 (2026-11-29)
 
 First release. Runs on Linux and macOS; Windows is unsupported.
