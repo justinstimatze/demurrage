@@ -140,6 +140,15 @@ func TestWrapperPassesExitTwoWhenConfigIsCorrupt(t *testing.T) {
 	}
 }
 
+func TestMalformedUntilIgnoresTheRuleAndSaysSo(t *testing.T) {
+	selectEnv(t)
+	writeRules(t, globalFile(), rule{Match: "x.sh", Action: "off", Until: "tomorrow"})
+	skip, _, stateErr := gate("Stop", "x.sh", "s", "")
+	if skip || !strings.Contains(stateErr, "tomorrow") {
+		t.Errorf("a rule whose until doesn't parse must not apply, and the log must say why: skip %v err %q", skip, stateErr)
+	}
+}
+
 // runGated runs the built wrapper on `sh -c <script>` with a hook payload on stdin.
 func runGated(t *testing.T, env []string, session, cwd, script string) (string, int) {
 	t.Helper()

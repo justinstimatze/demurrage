@@ -113,18 +113,24 @@ func readRules(p string) (ruleFile, error) {
 }
 
 func writeJSONAtomic(p string, v any) error {
-	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
-		return err
-	}
 	b, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
+		return err
+	}
+	return writeFileAtomic(p, append(b, '\n'))
+}
+
+// writeFileAtomic writes b to p through a temp file and a rename, so a reader never sees half a file.
+// The file is mode 0600 and its directory is created 0700 if missing.
+func writeFileAtomic(p string, b []byte) error {
+	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
 		return err
 	}
 	tmp, err := os.CreateTemp(filepath.Dir(p), ".tmp-")
 	if err != nil {
 		return err
 	}
-	if _, err := tmp.Write(append(b, '\n')); err != nil {
+	if _, err := tmp.Write(b); err != nil {
 		tmp.Close()
 		os.Remove(tmp.Name())
 		return err
@@ -133,7 +139,11 @@ func writeJSONAtomic(p string, v any) error {
 		os.Remove(tmp.Name())
 		return err
 	}
-	return os.Rename(tmp.Name(), p)
+	if err := os.Rename(tmp.Name(), p); err != nil {
+		os.Remove(tmp.Name())
+		return err
+	}
+	return nil
 }
 
 func readConfig() (selectConfig, error) {
@@ -208,7 +218,12 @@ func decide(event, cmd, session, cwd string, now time.Time) (d decision, errs []
 		}
 		for _, r := range rf.Rules {
 			if r.Until != "" {
-				if t, err := time.Parse(time.RFC3339, r.Until); err == nil && !t.After(now) {
+				t, err := time.Parse(time.RFC3339, r.Until)
+				if err != nil {
+					errs = append(errs, fmt.Errorf("%s: rule %q: until %q isn't RFC 3339, rule ignored", l.file, r.Match, r.Until))
+					continue
+				}
+				if !t.After(now) {
 					continue
 				}
 			}
@@ -541,6 +556,10 @@ func selectCheck() int {
 		for _, r := range rf.Rules {
 			if r.Action != "on" && r.Action != "off" {
 				fmt.Printf("%s: rule %q has action %q, want on or off\n", f, r.Match, r.Action)
+				bad++
+			}
+			if _, err := time.Parse(time.RFC3339, r.Until); r.Until != "" && err != nil {
+				fmt.Printf("%s: rule %q has until %q, want an RFC 3339 time; the gate ignores it\n", f, r.Match, r.Until)
 				bad++
 			}
 			hit, wrapped := len(hooks) == 0, false

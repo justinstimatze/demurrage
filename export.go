@@ -237,7 +237,7 @@ func writeState(path string, st exportState) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, b, 0o600)
+	return writeFileAtomic(path, b)
 }
 
 var otelResource = resource.NewWithAttributes(semconv.SchemaURL,
