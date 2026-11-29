@@ -370,8 +370,8 @@ func rewriteHooks(settings map[string]any, fn func(cmd string, async bool) (stri
 	return n
 }
 
-// wrapper is a command that `demurrage install` produced, taken apart. legacy marks the older form,
-// which has no fallback for a missing binary.
+// wrapper is a command that `demurrage install` produced, taken apart. legacy marks the form with no
+// fallback for a missing binary, which install rewrites.
 type wrapper struct {
 	exe, mode, orig string
 	legacy          bool
@@ -384,7 +384,8 @@ func wrapCmd(exe, mode, orig string) string {
 		"; else eval " + shQuote(orig) + "; fi"
 }
 
-// splitWrapper reads what wrapCmd writes, and the older "<exe>/demurrage run [--async|--sync] -- '<original>'".
+// splitWrapper reads what wrapCmd writes, and the form without a fallback,
+// "<exe>/demurrage run [--async|--sync] -- '<original>'".
 // It accepts nothing looser, so a user's own command that merely resembles one is left alone.
 func splitWrapper(c string) (wrapper, bool) {
 	if rest, ok := strings.CutPrefix(c, "if [ -x "); ok {
@@ -526,7 +527,7 @@ func installFile(path, bak, exe string, uninstall, apply bool) int {
 			if w.mode == mode && !w.legacy {
 				return "", false
 			}
-			return wrapCmd(w.exe, mode, w.orig), true // the older form, or the hook's async setting changed
+			return wrapCmd(w.exe, mode, w.orig), true // no fallback yet, or the hook's async setting changed
 		}
 		if looksWrapped.MatchString(c) {
 			return "", false

@@ -447,9 +447,9 @@ func TestAssignTurnKeepsRecentTurnsOnly(t *testing.T) {
 	}
 }
 
-func TestOldStateFormatStillReads(t *testing.T) {
+func TestStateReadsAndAnUnreadableOneStartsOver(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "s")
-	os.WriteFile(p, []byte("1234 abcdef"), 0o600)
+	os.WriteFile(p, []byte(`{"offset":1234,"print":"abcdef"}`), 0o600)
 	if st := readState(p); st.Offset != 1234 || st.Print != "abcdef" {
 		t.Errorf("state %+v", st)
 	}

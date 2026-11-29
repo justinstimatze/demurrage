@@ -213,7 +213,7 @@ func criticalPaths(path string, since, recentSince time.Time) criticalPath {
 	}
 	defer f.Close()
 	var refs []runRef
-	asyncKeys := map[string]bool{} // a hook seen async is async in its older, unflagged runs too
+	asyncKeys := map[string]bool{} // a hook seen async is async in its runs logged without a mode too
 	recentWalls := map[string][]int64{}
 	sc := bufio.NewScanner(f)
 	sc.Buffer(make([]byte, 1<<20), 16<<20)

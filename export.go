@@ -10,7 +10,6 @@ import (
 	"io"
 	"os"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
@@ -220,15 +219,10 @@ func readState(path string) exportState {
 	if err != nil {
 		return st
 	}
-	if json.Unmarshal(b, &st) == nil {
-		return st
+	if json.Unmarshal(b, &st) != nil {
+		return exportState{} // unreadable: start from the top of the log
 	}
-	// The earlier format was "<offset> <fingerprint>".
-	if f := strings.Fields(string(b)); len(f) == 2 {
-		n, _ := strconv.ParseInt(f[0], 10, 64)
-		return exportState{Offset: n, Print: f[1]}
-	}
-	return exportState{}
+	return st
 }
 
 func writeState(path string, st exportState) error {
@@ -256,7 +250,7 @@ func spanFor(r hookRun, turn time.Time) (tracetest.SpanStub, bool) {
 	copy(sid[:], h[:8])
 	name := hookKey(r.Event, r.Cmd)
 	if r.Event == "" {
-		name = strings.TrimPrefix(name, " | ") // older log lines lost their event name
+		name = strings.TrimPrefix(name, " | ") // a run logged without an event name
 	}
 	attrs := []attribute.KeyValue{
 		attribute.String("claude_code.hook.event", r.Event),
