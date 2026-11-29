@@ -30,7 +30,7 @@ As of 2026-11-27, none of these attributes cost to an individual hook:
 
 - `ccusage` reports by day, session and block.
 - The official OpenTelemetry export has no hook metrics. Its beta `claude_code.hook` span covers all matching hooks together.
-- Requests for per-hook telemetry (anthropics/claude-code#44983, #50287 and #30859) were closed as duplicates.
+- Requests for per-hook telemetry were closed: OTel events for the hook lifecycle ([#44983](https://github.com/anthropics/claude-code/issues/44983)) and hook runtime telemetry ([#50287](https://github.com/anthropics/claude-code/issues/50287)) as duplicates, and hook timing in the CLI ([#30859](https://github.com/anthropics/claude-code/issues/30859)) as not planned.
 
 ## Export to an observability backend
 

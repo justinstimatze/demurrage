@@ -2,7 +2,7 @@ package main
 
 import "runtime/debug"
 
-// version is set at release with -ldflags "-X main.version=$(git describe --tags --always --dirty)".
+// version is set by make build and make install, and at release, with -ldflags "-X main.version=$(git describe --tags --always --dirty)".
 var version = "dev"
 
 // buildVersion names this build: the ldflags value, else the module version `go install ...@vX.Y.Z`

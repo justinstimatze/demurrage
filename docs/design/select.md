@@ -4,7 +4,7 @@
 
 ## The gate
 
-Every wrapped hook runs as `demurrage run -- '<command>'`. Before `run` starts the hook, it reads the event, session and working directory from the hook's stdin and asks the gate whether the hook is off. A hook that is off exits 0 with no output, and its log line carries `skipped` and the rule that decided. Claude Code treats that as a hook that ran and had nothing to say.
+Every wrapped hook runs through `demurrage run`, in the form the README's install section gives. Before `run` starts the hook, it reads the event, session and working directory from the hook's stdin and asks the gate whether the hook is off. A hook that is off exits 0 with no output, and its log line carries `skipped` and the rule that decided. Claude Code treats that as a hook that ran and had nothing to say.
 
 Rule files are read on every run, so a change takes effect on the hook's next run, with no restart and no daemon. Settings files are never rewritten to switch a hook.
 

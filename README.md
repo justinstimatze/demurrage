@@ -16,6 +16,8 @@ Install the binary:
 go install github.com/justinstimatze/demurrage@latest
 ```
 
+This puts it in `$(go env GOPATH)/bin`, usually `~/go/bin`, which must be on your `PATH`. From a clone, `make install` does the same and stamps the version from `git describe`.
+
 ## See what your hooks cost
 
 Run `demurrage` with the number of days of transcripts to read:
@@ -62,9 +64,9 @@ Transcripts name a hook only as `command hook N` in some records, and they recor
    dry run; pass --apply to write
    ```
 
-3. Run `demurrage install --apply`. It copies your user settings file to `settings.json.pre-demurrage`, and each project file to `~/.local/state/demurrage/backups/` (a `.path` file beside each copy names its original), so nothing new appears in the project. Then it rewrites each command hook as `if [ -x '<binary>' ]; then '<binary>' run --sync -- '<original command>'; else eval '<original command>'; fi`, with `--async` for a hook marked async. The `else` branch runs your hook unchanged if the binary is gone. A wrapper from an earlier version, without that branch, is upgraded. Each file's keys are now sorted alphabetically. A symlinked settings file is written through to its target with its mode kept, and if the file changes while install runs, install writes nothing and says so. New sessions use the wrapped hooks.
+3. Run `demurrage install --apply`. It copies your user settings file to `settings.json.pre-demurrage`, and each project file to `~/.local/state/demurrage/backups/` (a `.path` file beside each copy names its original), so nothing new appears in the project. Then it rewrites each command hook as `if [ -x '<binary>' ]; then '<binary>' run --sync -- '<original command>'; else eval '<original command>'; fi`, with `--async` for a hook marked async. The `else` branch runs your hook unchanged if the binary is gone. A wrapper without that branch, as older demurrage builds wrote, gets it. Each file's keys are written in alphabetical order. A symlinked settings file is written through to its target with its mode kept, and if the file changes while install runs, install writes nothing and says so. New sessions use the wrapped hooks.
 
-Each run appends one line to `~/.local/state/demurrage/hooks.jsonl`: the command, event, session, tool name, wall time, CPU time, peak memory, exit code, output size, and the length and hash of any text the hook put into context. The log never holds stdin, stdout or stderr text. Redaction of the logged command is best-effort. `<redacted>` replaces each `NAME=value` value, the value of a flag named for a secret (`--token`, `--api-key`, `--password`, `--pw` and the like), `Authorization`, API-key and token header values, the password in `-u user:pw`, in a URL and in MySQL's `-pSECRET`, URL query values named for a secret (`?api_key=`), and tokens with a well-known prefix such as `sk-ant-`, `ghp_` or `AKIA`. The same redaction applies to hook names in reports, spans and metrics. A secret in any other shape, such as a bare positional argument or a JSON body, is logged as written. Set `DEMURRAGE_LOG` to write it somewhere else. A line is about 280 bytes (89.5 MB over 316,509 runs on one machine), and nothing rotates the log, so move or truncate it yourself when it grows.
+Each run appends one line to `~/.local/state/demurrage/hooks.jsonl`: the command, event, session, tool name, wall time, CPU time, peak memory, exit code, output size, and the length and hash of any text the hook put into context. The log never holds stdin, stdout or stderr text. Redaction of the logged command is best-effort. `<redacted>` replaces each `NAME=value` value, the value of a flag named for a secret (`--token`, `--api-key`, `--password`, `--pw` and the like), `Authorization`, API-key and token header values, the password in `-u user:pw`, in a URL and in MySQL's `-pSECRET`, URL query values named for a secret (`?api_key=`), and tokens with a well-known prefix such as `sk-ant-`, `ghp_` or `AKIA`. The same redaction applies to hook names in reports, spans and metrics. A secret in any other shape, such as a bare positional argument or a JSON body, is logged as written. Set `DEMURRAGE_LOG` to write it somewhere else. A line is about 280 bytes, and nothing rotates the log, so move or truncate it yourself when it grows.
 
 Each hook runs in its own process group, and the wrapper passes `SIGTERM`, `SIGINT` and `SIGHUP` on to the whole group. A `SIGKILL` can't be passed on. On Linux the kernel then kills the hook's shell too. Processes the shell started may outlive it. On macOS the hook keeps running.
 
@@ -76,13 +78,25 @@ A rewritten local file holds the absolute path to the `demurrage` binary. If you
 
 To undo it, run `demurrage uninstall --apply`. It unwraps every hook it wrapped, in the same set of files.
 
+demurrage writes these files, and uninstall removes none of them:
+
+| Path | What it is |
+| --- | --- |
+| `~/.claude/settings.json.pre-demurrage` | Your user settings as they were before the first install. |
+| `~/.local/state/demurrage/backups/` | The same for each project file, with a `.path` file naming the original. |
+| `~/.local/state/demurrage/hooks.jsonl` | The hook log, and `hooks.jsonl.otlp-offset` once you run `export`. |
+| `~/.local/state/demurrage/select/` | The rules `select` writes. |
+| `~/.config/demurrage/` | Files you create: `select.json` for protected hooks, and `export.env` for the systemd unit. |
+
+To remove everything, run `demurrage uninstall --apply`, then delete `~/.local/state/demurrage`, `~/.config/demurrage` and the binary. Keep `settings.json.pre-demurrage` until you've checked your settings.
+
 ## Let an agent watch your hooks
 
 `demurrage hooks` prints the hook log as JSON: one entry per hook with its runs, wall time (total, mean, p95, max), CPU, context characters, failures and kills, sorted by `held_up_ms`. It also lists `events`: how long each one made a session wait. Hooks of one event run in parallel, so an event waits for its slowest foreground hook, and an entry's `held_up_ms` is the time that hook added beyond the next slowest. `recent` is the last hour, so a fixed hook stops looking slow before the window average catches up. Each entry carries `findings` when a hook is slow in the foreground, was killed, fails often or injects a lot of context. The thresholds are constants at the top of `hooks.go`, and `docs/hooks-json.md` describes every field. Run `demurrage hooks -days 1` and read it yourself, or hand it to an agent.
 
-An entry's `mode` says whether the hook is `async`. `demurrage install --apply` copies that setting from `settings.json` into the wrapper. Run it again to upgrade a wrapper written by an older version. Until then the mode reads `unknown`, and a slow async hook is reported as a slow foreground one.
+An entry's `mode` says whether the hook is `async`. `demurrage install --apply` copies that setting from `settings.json` into the wrapper. A wrapper written by an older build doesn't record the mode, and install adds it. Until then the mode reads `unknown`, and a slow async hook is reported as a slow foreground one.
 
-To let an agent call the report itself, register `demurrage mcp` with `claude mcp add -s user demurrage -- demurrage mcp`. It is an MCP server over stdio with one read-only tool, `hook_report`, that takes `days` and `top` and returns the same JSON. Register it with `claude mcp add demurrage -- demurrage mcp`.
+To let an agent call the report itself, run `demurrage mcp`. It is an MCP server over stdio with one read-only tool, `hook_report`, that takes `days` and `top` and returns the same JSON. Register it with `claude mcp add demurrage -- demurrage mcp`.
 
 ## Switch a hook off for one session
 

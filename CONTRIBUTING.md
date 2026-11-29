@@ -7,7 +7,7 @@
 - Send large output to a log file and read the file.
 - Never print or commit transcript text. The report prints counts and hook names, and the hook log holds no stdin, stdout or stderr text. A test in `scan_test.go` and one in `e2e_test.go` keep it that way.
 - Test fixtures use made-up hook names and paths, never ones copied from a real setup.
-- The docs follow the writing rules in `voice/docs.effigy`. Check changed markdown against them with [cope](https://github.com/justinstimatze/cope) (`cope-gate -rules voice/docs.effigy -check <file>`), and with [basanite](https://github.com/justinstimatze/basanite) (`basanite check <file>`).
+- The docs follow the writing rules in `voice/docs.effigy`. If you have the tools, check changed markdown against them with [cope](https://github.com/justinstimatze/cope) (`cope-gate -rules voice/docs.effigy -check <file>`), and with [basanite](https://github.com/justinstimatze/basanite) (`basanite check <file>`). Neither is needed to build or test.
 
 ## Run the tests
 

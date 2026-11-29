@@ -40,7 +40,7 @@ func newMCPServer(logFile string) *mcp.Server {
 
 // mcpCmd serves the tool over stdio until the client disconnects.
 func mcpCmd(args []string) int {
-	const usage = "usage: demurrage mcp\n\nServes the hook_report tool over MCP on stdin and stdout, for Claude Code to start:\n  claude mcp add -s user demurrage -- demurrage mcp"
+	const usage = "usage: demurrage mcp\n\nServes the hook_report tool over MCP on stdin and stdout, for Claude Code to start:\n  claude mcp add demurrage -- demurrage mcp"
 	if len(args) == 1 && isHelp(args[0]) {
 		fmt.Println(usage)
 		return 0

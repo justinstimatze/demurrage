@@ -6,7 +6,7 @@ The numbers come from two sources: a day of transcripts ending 2026-11-27, and t
 
 ## Check the scale first
 
-Hook output was 4.3% of the day's input-side spend: 255.5M input-token equivalents out of 5,915M across every reply. Removing every context row in the table below would have saved about 2% of input spend. Wall time and CPU were the larger costs, so that's where to start.
+Hook output was 4.3% of the day's input-side spend: 255.5M input-token equivalents out of 5,915M across every reply. Removing every context row in the table below would have saved about 1% of input spend (59.6M of 5,915M). Wall time and CPU were the larger costs, so that's where to start.
 
 | Hook | Event | What it cost | Change |
 | --- | --- | --- | --- |
@@ -14,6 +14,8 @@ Hook output was 4.3% of the day's input-side spend: 255.5M input-token equivalen
 | A second transcript-scoring hook | `Stop` | 25.3 s mean, 69.4 s p95, 9,579 CPU seconds | Make it async |
 | A memory-store path checker | `UserPromptSubmit` | 8.5 s mean per prompt, 36.6M cost | Skip it outside its project, and batch its `git` calls |
 | Two session-start notices over 3,000 tokens | `SessionStart` | 16.7M and 6.3M cost | Shrink to a pointer |
+
+The `Stop` rows' times come from the hook log, and the costs in tokens from the transcripts.
 
 ## Make slow `Stop` hooks async
 
@@ -29,7 +31,7 @@ Set `"async": true` on each entry in `~/.claude/settings.json`:
 }
 ```
 
-Together they added about 43 s to the end of every turn in the day's transcripts (23.4 s and 20.0 s means over about 13,900 turns each), and 56 s in the hook log. That time goes away. A session reads its settings at start, so one started before the change keeps waiting until it restarts. Confirm with the `Stop hooks the turn waited on` table: an async hook shows turns in the `async` column and none added to `waited`.
+Together they added about 43 s to the end of every turn in the day's transcripts (23.4 s and 20.0 s means over about 13,900 turns each, from the transcripts' `Stop` durations), and 56 s in the hook log. That time goes away. A session reads its settings at start, so one started before the change keeps waiting until it restarts. Confirm with the `Stop hooks the turn waited on` table: an async hook shows turns in the `async` column and none added to `waited`.
 
 What you give up: a prompt typed before the async run finishes can read state the hook hasn't written yet. That's harmless when the hook's output is picked up by a separate `UserPromptSubmit` hook on a later turn, which is how both of these worked.
 
