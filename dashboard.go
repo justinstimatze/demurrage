@@ -63,7 +63,7 @@ func ensureAdminPassword(base, pw string) error {
 		return nil
 	}
 	if !grafanaAuthOK(base, "admin") {
-		return fmt.Errorf("Grafana at %s accepts neither the password in %s nor the default; put the current one in that file", base, adminPasswordPath())
+		return fmt.Errorf("the Grafana at %s accepts neither the password in %s nor the default; put the current one in that file", base, adminPasswordPath())
 	}
 	body, _ := json.Marshal(map[string]string{"oldPassword": "admin", "newPassword": pw, "confirmNew": pw})
 	req, _ := http.NewRequest(http.MethodPut, base+"/api/user/password", bytes.NewReader(body))
