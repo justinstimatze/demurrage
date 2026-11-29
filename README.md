@@ -82,7 +82,7 @@ To undo it, run `demurrage uninstall --apply`. It unwraps every hook it wrapped,
 
 An entry's `mode` says whether the hook is `async`. `demurrage install --apply` copies that setting from `settings.json` into the wrapper. Run it again to upgrade a wrapper written by an older version. Until then the mode reads `unknown`, and a slow async hook is reported as a slow foreground one.
 
-To let an agent call the report itself, run `demurrage mcp`. It is an MCP server over stdio with one read-only tool, `hook_report`, that takes `days` and `top` and returns the same JSON. Register it with `claude mcp add demurrage -- demurrage mcp`.
+To let an agent call the report itself, register `demurrage mcp` with `claude mcp add -s user demurrage -- demurrage mcp`. It is an MCP server over stdio with one read-only tool, `hook_report`, that takes `days` and `top` and returns the same JSON. Register it with `claude mcp add demurrage -- demurrage mcp`.
 
 ## Switch a hook off for one session
 

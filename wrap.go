@@ -145,7 +145,7 @@ func runHook(args []string) int {
 		args = args[1:]
 	} else if len(args) > 0 && strings.HasPrefix(args[0], "-") {
 		// Without --, a leading dash is a flag, never a command to run.
-		if args[0] == "-h" || args[0] == "-help" || args[0] == "--help" {
+		if isHelp(args[0]) {
 			fmt.Println(runUsage)
 			return 0
 		}

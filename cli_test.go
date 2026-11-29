@@ -62,3 +62,19 @@ func TestReportTakesFractionalDays(t *testing.T) {
 		t.Errorf("code %d err %q out %.300s", code, errOut, out)
 	}
 }
+
+func TestEveryHelpExitsZero(t *testing.T) {
+	for _, args := range [][]string{{"select", "-h"}, {"select", "check", "-h"}, {"mcp", "-h"}, {"select", "on", "-h"}} {
+		cmd := exec.Command(builtBin, args...)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Errorf("%v: %v %s", args, err, out)
+		}
+		if args[1] == "on" && strings.Contains(string(out), "-force") {
+			t.Errorf("select on doesn't take --force: %s", out)
+		}
+		if args[1] == "check" && strings.TrimSpace(string(out)) == "ok" {
+			t.Error("select check -h ran the check")
+		}
+	}
+}

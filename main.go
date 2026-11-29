@@ -47,6 +47,9 @@ func flagExit(err error) int {
 	return 2
 }
 
+// isHelp reports whether a is one of the help flags every command accepts.
+func isHelp(a string) bool { return a == "-h" || a == "-help" || a == "--help" }
+
 func main() {
 	if len(os.Args) > 1 {
 		switch os.Args[1] {

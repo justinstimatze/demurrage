@@ -280,10 +280,23 @@ func gate(event, cmd, session, cwd string) (skip bool, note string, stateErr str
 var blockingEvents = map[string]bool{"PreToolUse": true, "PermissionRequest": true}
 
 // selectCmd is `demurrage select list|on|off|check`.
+const selectUsage = `usage: demurrage select list|on|off|check [flags]
+
+  list    show each hook, whether it is on or off, and the rule that decided
+  off     switch hooks off for a session, a project or everywhere
+  on      switch them back on
+  check   report rules that are malformed or match no wrapped hook
+
+Run demurrage select <command> -h for that command's flags.`
+
 func selectCmd(args []string) int {
 	if len(args) == 0 {
-		fmt.Fprintln(os.Stderr, "usage: demurrage select list|on|off|check [flags]")
+		fmt.Fprintln(os.Stderr, selectUsage)
 		return 2
+	}
+	if isHelp(args[0]) {
+		fmt.Println(selectUsage)
+		return 0
 	}
 	if selectDir() == "" {
 		fmt.Fprintln(os.Stderr, "demurrage select: no home directory, so there is nowhere to keep rules. Set HOME or DEMURRAGE_SELECT_DIR.")
@@ -295,9 +308,17 @@ func selectCmd(args []string) int {
 	case "on", "off":
 		return selectSet(args[0], args[1:])
 	case "check":
+		fs := newFlags("select check", "")
+		if err := fs.Parse(args[1:]); err != nil {
+			return flagExit(err)
+		}
+		if fs.NArg() > 0 {
+			fmt.Fprintln(os.Stderr, "usage: demurrage select check")
+			return 2
+		}
 		return selectCheck()
 	}
-	fmt.Fprintln(os.Stderr, "usage: demurrage select list|on|off|check [flags]")
+	fmt.Fprintln(os.Stderr, selectUsage)
 	return 2
 }
 
@@ -429,14 +450,21 @@ func selectList(args []string) int {
 }
 
 func selectSet(action string, args []string) int {
-	fs := newFlags("select "+action, "<hook id or glob> --session ID|--project DIR [--exact]|--global [--for 1h] [--reason TEXT] [--force]")
+	synopsis := "<hook id or glob> --session ID|--project DIR [--exact]|--global [--for 1h] [--reason TEXT]"
+	if action == "off" {
+		synopsis += " [--force]"
+	}
+	fs := newFlags("select "+action, synopsis)
 	session := fs.String("session", os.Getenv("CLAUDE_CODE_SESSION_ID"), "apply to this session")
 	project := fs.String("project", "", "apply to this project directory and every directory under it")
 	exact := fs.Bool("exact", false, "with --project: apply to that directory only, not the ones under it")
 	global := fs.Bool("global", false, "apply to every session")
 	forDur := fs.Duration("for", 0, "expire after this long (for example 1h)")
 	reason := fs.String("reason", "", "why")
-	force := fs.Bool("force", false, "write an off rule that matches a protected hook or a PreToolUse or PermissionRequest hook")
+	force := new(bool)
+	if action == "off" {
+		force = fs.Bool("force", false, "write an off rule that matches a protected hook or a PreToolUse or PermissionRequest hook")
+	}
 	settings := fs.String("settings", defaultSettings(), "settings.json to check protected hooks against")
 	// flags may follow the match, as in `select off X --session S`
 	var match string
