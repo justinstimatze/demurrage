@@ -4,13 +4,13 @@
 
 ## Before you begin
 
-Run `demurrage install --apply` so the wrapper log exists. The simplest backend is Grafana's all-in-one container, which `demurrage dashboard` manages. It needs about 1 GB of memory, so run it only while you browse:
+Run `demurrage install --apply` so the wrapper log exists. The simplest backend is Grafana's all-in-one container, which `demurrage dashboard` manages. It needs Docker and about 1 GB of memory, so run it only while you browse:
 
 ```bash
 demurrage dashboard up
 ```
 
-`up` starts the container, creating it with a data volume and a 1.5 GB cap the first time. It then sends the last seven days of the log, installs the dashboard and prints its address. Grafana is at `http://127.0.0.1:3000` (user `admin`, password `admin`). When you're done:
+`up` starts the container, creating it the first time from a pinned `grafana/otel-lgtm` image, with a data volume and a 1.5 GB cap. Its ports, 3000 for Grafana and 4318 for OTLP, bind to 127.0.0.1 only. It then sends the last seven days of the log, imports the dashboard in `contrib/grafana/` and prints its address. Grafana is at `http://127.0.0.1:3000`, user `admin`. The password is generated on the first `up` and kept in `~/.config/demurrage/grafana-admin` (mode 0600). A container created before that file existed still has the password `admin`, and `up` changes it. When you're done:
 
 ```bash
 demurrage dashboard down

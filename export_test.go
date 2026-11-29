@@ -565,12 +565,24 @@ func fakeGrafana(t *testing.T) (*httptest.Server, *[]string) {
 	t.Helper()
 	var mu sync.Mutex
 	var posts []string
+	pw := "admin" // Grafana's default until dashboard up changes it
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		defer mu.Unlock()
+		if r.URL.Path != "/api/health" {
+			if u, p, _ := r.BasicAuth(); u != "admin" || p != pw {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+		}
 		switch {
 		case r.URL.Path == "/api/health":
 			w.Write([]byte(`{"database":"ok"}`))
+		case r.URL.Path == "/api/user":
+		case r.URL.Path == "/api/user/password" && r.Method == http.MethodPut:
+			var b struct{ NewPassword string }
+			json.NewDecoder(r.Body).Decode(&b)
+			pw = b.NewPassword
 		case r.URL.Path == "/api/dashboards/db" && r.Method == http.MethodPost:
 			b, _ := io.ReadAll(r.Body)
 			user, pass, _ := r.BasicAuth()
@@ -591,8 +603,9 @@ func TestDashboardUpStartsAnExistingContainerExportsAndImports(t *testing.T) {
 	log := filepath.Join(t.TempDir(), "hooks.jsonl")
 	writeRuns(t, log, run(time.Now().UTC().Format(time.RFC3339Nano), "s", "Stop", "python3 /a/one.py", 50, 0))
 
+	home := t.TempDir()
 	cmd := exec.Command(builtBin, "dashboard", "up")
-	cmd.Env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"), "DEMURRAGE_GRAFANA="+graf.URL,
+	cmd.Env = append(os.Environ(), "HOME="+home, "PATH="+bin+":"+os.Getenv("PATH"), "DEMURRAGE_GRAFANA="+graf.URL,
 		"OTEL_EXPORTER_OTLP_ENDPOINT="+sink.srv.URL, "DEMURRAGE_LOG="+log)
 	out, err := cmd.CombinedOutput()
 	if err != nil || !strings.Contains(string(out), "/d/demurrage-hooks") {
@@ -605,7 +618,11 @@ func TestDashboardUpStartsAnExistingContainerExportsAndImports(t *testing.T) {
 	if len(sink.got()) != 1 || len(sink.metrics()) == 0 {
 		t.Errorf("spans %d metrics %d", len(sink.got()), len(sink.metrics()))
 	}
-	if len(*posts) != 1 || !strings.HasPrefix((*posts)[0], "admin:admin ") || !strings.Contains((*posts)[0], `"uid":"demurrage-hooks"`) || !strings.Contains((*posts)[0], `"overwrite":true`) {
+	stored, err := os.ReadFile(filepath.Join(home, ".config", "demurrage", "grafana-admin"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(*posts) != 1 || !strings.HasPrefix((*posts)[0], "admin:"+strings.TrimSpace(string(stored))+" ") || !strings.Contains((*posts)[0], `"uid":"demurrage-hooks"`) || !strings.Contains((*posts)[0], `"overwrite":true`) {
 		t.Errorf("dashboard posts: %v", *posts)
 	}
 }
@@ -617,13 +634,13 @@ func TestDashboardUpCreatesTheContainerWhenMissing(t *testing.T) {
 	log := filepath.Join(t.TempDir(), "hooks.jsonl")
 	writeRuns(t, log, run(time.Now().UTC().Format(time.RFC3339Nano), "s", "Stop", "python3 /a/one.py", 50, 0))
 	cmd := exec.Command(builtBin, "dashboard")
-	cmd.Env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"), "DEMURRAGE_GRAFANA="+graf.URL,
+	cmd.Env = append(os.Environ(), "HOME="+t.TempDir(), "PATH="+bin+":"+os.Getenv("PATH"), "DEMURRAGE_GRAFANA="+graf.URL,
 		"OTEL_EXPORTER_OTLP_ENDPOINT="+sink.srv.URL, "DEMURRAGE_LOG="+log)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("%v: %s", err, out)
 	}
 	got, _ := os.ReadFile(calls)
-	for _, want := range []string{"run -d --name demurrage-lgtm", "--memory 1500m", "-v demurrage-lgtm:/data", "grafana/otel-lgtm"} {
+	for _, want := range []string{"run -d --name demurrage-lgtm", "--memory 1500m", "-v demurrage-lgtm:/data", "-e GF_SECURITY_ADMIN_PASSWORD=", "127.0.0.1:3000:3000", lgtmImage} {
 		if !strings.Contains(string(got), want) {
 			t.Errorf("docker run is missing %q:\n%s", want, got)
 		}
