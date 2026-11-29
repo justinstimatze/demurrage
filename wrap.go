@@ -53,11 +53,25 @@ type hookRun struct {
 	StateErr string `json:"state_err,omitempty"`
 }
 
+// stateHome is the home directory, or "" when there is no absolute one. Paths are never built from a
+// relative home, which would put the log and the rule files under whatever directory a hook runs in.
+func stateHome() string {
+	home, err := os.UserHomeDir()
+	if err != nil || !filepath.IsAbs(home) {
+		return ""
+	}
+	return home
+}
+
+// logPath is "" when there is neither DEMURRAGE_LOG nor a home directory, and then nothing is logged.
 func logPath() string {
 	if p := os.Getenv("DEMURRAGE_LOG"); p != "" {
 		return p
 	}
-	home, _ := os.UserHomeDir()
+	home := stateHome()
+	if home == "" {
+		return ""
+	}
 	return filepath.Join(home, ".local", "state", "demurrage", "hooks.jsonl")
 }
 
@@ -296,6 +310,9 @@ func appendLog(r hookRun) {
 		return
 	}
 	p := logPath()
+	if p == "" {
+		return
+	}
 	if os.MkdirAll(filepath.Dir(p), 0o700) != nil {
 		return
 	}

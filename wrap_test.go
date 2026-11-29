@@ -238,3 +238,32 @@ func TestRunUsesTheShellClaudeCodeWould(t *testing.T) {
 		}
 	}
 }
+
+func TestRunWithoutHomeNeitherLogsNorGatesFromTheWorkingDirectory(t *testing.T) {
+	proj := t.TempDir()
+	planted := filepath.Join(proj, ".local", "state", "demurrage", "select")
+	os.MkdirAll(planted, 0o755)
+	os.WriteFile(filepath.Join(planted, "global.json"), []byte(`{"rules":[{"match":"*","action":"off"}]}`), 0o644)
+	var env []string
+	for _, kv := range os.Environ() {
+		if !strings.HasPrefix(kv, "HOME=") && !strings.HasPrefix(kv, "DEMURRAGE_") {
+			env = append(env, kv)
+		}
+	}
+	cmd := exec.Command(builtBin, "run", "--sync", "--", "echo ran")
+	cmd.Dir = proj
+	cmd.Env = env
+	cmd.Stdin = strings.NewReader(`{"hook_event_name":"Stop","session_id":"s","cwd":"` + proj + `"}`)
+	out, err := cmd.Output()
+	if err != nil || strings.TrimSpace(string(out)) != "ran" {
+		t.Errorf("a rule under the working directory must not switch the hook off: %q %v", out, err)
+	}
+	if _, err := os.Stat(filepath.Join(proj, ".local", "state", "demurrage", "hooks.jsonl")); err == nil {
+		t.Error("the log must not be written under the working directory")
+	}
+	sel := exec.Command(builtBin, "select", "off", "x.sh", "--global", "--force")
+	sel.Dir, sel.Env = proj, env
+	if b, err := sel.CombinedOutput(); err == nil {
+		t.Errorf("select must refuse without a home directory: %s", b)
+	}
+}

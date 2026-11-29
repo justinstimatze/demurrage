@@ -41,7 +41,10 @@ func selectDir() string {
 	if d := os.Getenv("DEMURRAGE_SELECT_DIR"); d != "" {
 		return d
 	}
-	home, _ := os.UserHomeDir()
+	home := stateHome()
+	if home == "" {
+		return ""
+	}
 	return filepath.Join(home, ".local", "state", "demurrage", "select")
 }
 
@@ -49,7 +52,10 @@ func selectConfigPath() string {
 	if p := os.Getenv("DEMURRAGE_SELECT_CONFIG"); p != "" {
 		return p
 	}
-	home, _ := os.UserHomeDir()
+	home := stateHome()
+	if home == "" {
+		return ""
+	}
 	return filepath.Join(home, ".config", "demurrage", "select.json")
 }
 
@@ -240,6 +246,9 @@ func decide(event, cmd, session, cwd string, now time.Time) (d decision, errs []
 // gate returns whether to skip the hook, and a note for the log. A state file that can't be read never
 // disables a hook.
 func gate(event, cmd, session, cwd string) (skip bool, note string, stateErr string) {
+	if selectDir() == "" {
+		return false, "", "" // no home directory, so no rule files: every hook runs
+	}
 	d, errs := decide(event, cmd, session, cwd, time.Now())
 	if len(errs) > 0 {
 		var m []string
@@ -275,6 +284,10 @@ func selectCmd(args []string) int {
 	if len(args) == 0 {
 		fmt.Fprintln(os.Stderr, "usage: demurrage select list|on|off|check [flags]")
 		return 2
+	}
+	if selectDir() == "" {
+		fmt.Fprintln(os.Stderr, "demurrage select: no home directory, so there is nowhere to keep rules. Set HOME or DEMURRAGE_SELECT_DIR.")
+		return 1
 	}
 	switch args[0] {
 	case "list":
