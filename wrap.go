@@ -621,7 +621,7 @@ func installFile(path, bak, exe string, uninstall, apply bool) int {
 		fmt.Fprintf(os.Stderr, "%s: %v\n", path, err)
 		return 1
 	}
-	fmt.Println("written; new sessions pick it up. keys are now sorted alphabetically.")
+	fmt.Println("written; new sessions pick it up. keys are sorted alphabetically.")
 	return 0
 }
 

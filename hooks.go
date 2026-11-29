@@ -99,6 +99,7 @@ func hooksCmd(args []string) int {
 	out.Unwrapped = unwrappedHooks(home)
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetIndent("", "  ")
+	enc.SetEscapeHTML(false) // print <redacted> as written, not as \u003c...
 	if err := enc.Encode(out); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1

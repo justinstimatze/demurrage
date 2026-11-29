@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // cli runs the built binary in a temp HOME and returns stdout, stderr and the exit code.
@@ -76,5 +77,15 @@ func TestEveryHelpExitsZero(t *testing.T) {
 		if args[1] == "check" && strings.TrimSpace(string(out)) == "ok" {
 			t.Error("select check -h ran the check")
 		}
+	}
+}
+
+func TestHooksJSONPrintsRedactedAsWritten(t *testing.T) {
+	log := filepath.Join(t.TempDir(), "hooks.jsonl")
+	line := `{"ts":"` + time.Now().UTC().Format(time.RFC3339Nano) + `","event":"Stop","session":"s","cmd":"/h/x.sh --token <redacted>","wall_ms":5,"exit":0,"mode":"sync"}` + "\n"
+	os.WriteFile(log, []byte(line), 0o600)
+	out, err := exec.Command(builtBin, "hooks", "-log", log).Output()
+	if err != nil || !strings.Contains(string(out), "<redacted>") || strings.Contains(string(out), `\u003c`) {
+		t.Errorf("err %v out %s", err, out)
 	}
 }

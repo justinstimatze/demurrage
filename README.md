@@ -34,7 +34,7 @@ The first table looks like this, here for a made-up session with two hooks that 
       12k       91k        1k      1   1499        0  SessionStart | session-banner.sh
 ```
 
-`injected` is the tokens a hook's output put into context, and `each` is that per run. `carried` is those tokens times the replies that read them again before compaction.
+`injected` is the tokens a hook's output put into context, rounded to thousands, and `each` is that per run, unrounded. `carried` is those tokens times the replies that read them again before compaction.
 
 Each run reads every transcript modified in the window. With 8 to 10 GB of transcripts in that window, a run took about four minutes, a minute and a half of it CPU and the rest reading files, and used under 50 MB of memory. Write the output to a file, then read the file. The report has seven sections:
 
@@ -60,7 +60,7 @@ Transcripts name a hook only as `command hook N` in some records, and they recor
 2. Run `demurrage install`. It prints one line per settings file with the command hooks it would wrap, and writes nothing:
 
    ```
-   ~/.claude/settings.json: 3 command hooks to wrap
+   /home/you/.claude/settings.json: 3 command hooks to wrap
    dry run; pass --apply to write
    ```
 
@@ -110,7 +110,7 @@ demurrage select list --session <session id>
 
 A rule says where it applies with `--session`, `--project <directory>` or `--global`. Inside a Claude Code session, `--session` defaults to that session's id, from `CLAUDE_CODE_SESSION_ID`. The match is a hook id (the `select list` output prints them) or a glob on the hook's name, where `*` matches any run of characters. A project rule also covers every directory under its own, so it reaches a session working in a worktree or a subdirectory. Add `--exact` to keep it to that one directory, which you need for a folder like `~/Documents` that holds all your other projects. `select list` names the rule that decided each hook in `By`. Where rules overlap, the most specific wins: session over project over global, and the deepest project directory first. `--for` gives a rule an expiry. `demurrage select check` flags rules that match no hook.
 
-Hooks you list under `protected` in `~/.config/demurrage/select.json` always run. `select off` refuses them, and the gate ignores a rule that would switch one off. The file is `{"protected": ["git-leak-guard.sh"]}`. `select off` also refuses a match that reaches a `PreToolUse` or `PermissionRequest` hook, since those can block a tool call, unless you pass `--force`. It checks your user settings and the project files the rule can reach: every recent project for `--global`, which takes seconds, and the directory's own files for `--project` or `--session`. If it can't read the settings file, it refuses. If `select.json` can't be read, the gate runs every hook. This stops a slip, and it doesn't stop anyone who can edit the file.
+Hooks you list under `protected` in `~/.config/demurrage/select.json` always run. `select off` refuses them, and the gate ignores a rule that would switch one off. The file is `{"protected": ["git-leak-guard.sh"]}`. `select off` also refuses a match that reaches a `PreToolUse` or `PermissionRequest` hook, since those can block a tool call, unless you pass `--force`. A forced rule still can't switch off a protected hook. It checks your user settings and the project files the rule can reach: every recent project for `--global`, which takes seconds, and the directory's own files for `--project` or `--session`. If it can't read the settings file, it refuses. If `select.json` can't be read, the gate runs every hook. This stops a slip, and it doesn't stop anyone who can edit the file.
 
 If a rule file can't be read, the hook runs, and the log line carries `state_err`. A skipped run is logged with `skipped` and the rule that stopped it, and `demurrage hooks` counts it under `skipped` and leaves it out of every cost figure.
 

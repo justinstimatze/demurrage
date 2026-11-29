@@ -448,6 +448,7 @@ func selectList(args []string) int {
 	}
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetIndent("", "  ")
+	enc.SetEscapeHTML(false) // print <redacted> as written, not as \u003c...
 	enc.Encode(map[string]any{"hooks": rows})
 	return 0
 }
