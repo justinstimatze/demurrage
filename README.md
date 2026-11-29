@@ -100,7 +100,7 @@ Hooks you list under `protected` in `~/.config/demurrage/select.json` always run
 
 If a rule file can't be read, the hook runs, and the log line carries `state_err`. A skipped run is logged with `skipped` and the rule that stopped it, and `demurrage hooks` counts it under `skipped` and leaves it out of every cost figure.
 
-`select` reaches a hook only after `demurrage install --apply` has wrapped it, and that includes hooks in untracked project files. Claude Code merges the hooks from every settings file and can't remove one a committed project file defines, so a hook in a tracked `.claude/settings.json` or a plugin keeps running. `select list --project DIR` reads DIR's project settings, labels each hook's `Source` as `user`, `project-local` or `project`, and shows `Wrapped: false` for the ones a rule can't reach. `select check` flags a rule whose only matches are unwrapped hooks.
+`select` reaches a hook only after `demurrage install --apply` has wrapped it, and that includes hooks in untracked project files. Claude Code merges the hooks from every settings file and can't remove one a committed project file defines, so a hook in a tracked `.claude/settings.json` or a plugin keeps running. `select list --project DIR` reads DIR's project settings too. It prints JSON with one entry per hook under `hooks`: `id`, `event`, `hook`, `state` (`on` or `off`), `by` (the rule that decided, absent when none matched), `protected`, `source` (`user`, `project-local` or `project`) and `wrapped`, which is false for a hook a rule can't reach. `select check` flags a rule whose only matches are unwrapped hooks.
 
 ## Next steps
 

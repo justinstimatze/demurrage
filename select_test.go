@@ -324,7 +324,7 @@ func TestSelectCommandsEditStateAndRefuseProtected(t *testing.T) {
 	if _, code := sel("on", "slow_hook.py*", "--session", "s1", "--settings", settings); code != 0 {
 		t.Error("on")
 	}
-	if out, _ := sel("list", "--session", "s1", "--settings", settings); strings.Contains(out, `"off"`) || !strings.Contains(out, `"By": "session: slow_hook.py*"`) {
+	if out, _ := sel("list", "--session", "s1", "--settings", settings); strings.Contains(out, `"off"`) || !strings.Contains(out, `"by": "session: slow_hook.py*"`) {
 		t.Errorf("after on, the hook is on and list names the rule that turned it on: %s", out)
 	}
 	if out, code := sel("off", "x.sh", "--global", "--exact"); code != 2 || !strings.Contains(out, "--exact works only with --project") {

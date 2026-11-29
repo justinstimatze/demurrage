@@ -101,7 +101,7 @@ func TestFreshHomeWalkthrough(t *testing.T) {
 	if rep.Runs != 1 || len(rep.Hooks) != 1 {
 		t.Errorf("hooks JSON = %+v", rep)
 	}
-	if out := step("", "select", "list", "--session", "s1"); !strings.Contains(out, `"Wrapped": true`) {
+	if out := step("", "select", "list", "--session", "s1"); !strings.Contains(out, `"wrapped": true`) {
 		t.Errorf("select list after install:\n%s", out)
 	}
 

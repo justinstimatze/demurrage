@@ -403,11 +403,14 @@ func selectList(args []string) int {
 	}
 	cfg, _ := readConfig()
 	type row struct {
-		ID, Event, Hook, State string
-		By                     string `json:",omitempty"` // the rule that decided; empty when no rule matches
-		Protected              bool
-		Source                 string // user, project-local or project
-		Wrapped                bool   // false for a hook the gate can't reach, so a rule has no effect on it
+		ID        string `json:"id"`
+		Event     string `json:"event"`
+		Hook      string `json:"hook"`
+		State     string `json:"state"`
+		By        string `json:"by,omitempty"` // the rule that decided; empty when no rule matches
+		Protected bool   `json:"protected"`
+		Source    string `json:"source"`  // user, project-local or project
+		Wrapped   bool   `json:"wrapped"` // false for a hook the gate can't reach, so a rule has no effect on it
 	}
 	rows := []row{}
 	add := func(h wrappedHook, source string, wrapped bool) {
@@ -419,9 +422,9 @@ func selectList(args []string) int {
 		if d.off {
 			switch {
 			case r.Protected:
-				r.By = "protected, overriding " + r.By
+				r.By = r.By + " (ignored: the hook is protected)"
 			case !wrapped:
-				r.By = "not wrapped, so it still runs: " + r.By
+				r.By = r.By + " (ignored: the hook isn't wrapped)"
 			default:
 				r.State = "off"
 			}

@@ -36,7 +36,7 @@ None of this stops someone who can edit the files. It stops a slip.
 
 ## What select can't reach
 
-- A hook the wrapper doesn't cover: one in a project settings file that git tracks, and any plugin hook. Claude Code merges hooks from every settings file and has no way for a local file to remove a committed hook, so those keep running. `select list` shows them with `Wrapped: false`, and `select check` flags a rule that matches only them.
+- A hook the wrapper doesn't cover: one in a project settings file that git tracks, and any plugin hook. Claude Code merges hooks from every settings file and has no way for a local file to remove a committed hook, so those keep running. `select list` shows them with `"wrapped": false`, and `select check` flags a rule that matches only them.
 - Two hook entries that differ only by their matcher. The wrapper sees the command and not the matcher, so the two share an id and a name.
 - A side agent's own runs, if its hook input doesn't carry its own `session_id`. This hasn't been tested. Before you rely on a session rule for a subagent, check its `session` in the hook log.
 
