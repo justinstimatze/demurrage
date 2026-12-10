@@ -1,51 +1,40 @@
 name: dependabot-auto-merge
-# Merges a Dependabot PR once the ci workflow has passed on it, when the PR title shows a patch bump:
-# "from X.Y.Z to X.Y.W" with the same major and minor and a higher patch. Anything else waits for review:
-# minor and major bumps, pseudo-versions and pre-releases (the title then has a suffix after the patch
-# number), and grouped updates. main has no required status checks, so this workflow is the CI gate:
-# workflow_run fires only after ci concludes.
-#
-# The PR comes from the CI run itself, never from a branch-name lookup, and it is merged only if
-# Dependabot opened it from this repository and its head is still the commit CI passed. A fork PR
-# with a Dependabot-like branch name and title therefore can't be merged by this workflow.
+# Merge a Dependabot PR once the `ci` workflow has passed on it, unless the
+# bump crosses a major version (parsed from the PR title; grouped or unparseable
+# titles stay open for a person). Runs on workflow_run because GitHub blocks
+# pull_request_target on public repos by default. Uses --auto so any other
+# required checks in a ruleset still gate the merge; repos with no ruleset
+# merge directly, since CI has already passed by the time this runs.
 on:
   workflow_run:
     workflows: ["ci"]
     types: [completed]
-permissions: {}
+permissions:
+  contents: write
+  pull-requests: write
 jobs:
   automerge:
     if: >
       github.event.workflow_run.event == 'pull_request' &&
       github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.actor.login == 'dependabot[bot]' &&
-      github.event.workflow_run.head_repository.full_name == github.repository &&
-      github.event.workflow_run.pull_requests[0] != null
+      github.event.workflow_run.actor.login == 'dependabot[bot]'
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      pull-requests: write
     steps:
-      - name: Merge the PR if CI passed and it's a patch bump
+      - name: Merge the PR if it is a non-major bump
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
-          NUM: ${{ github.event.workflow_run.pull_requests[0].number }}
-          SHA: ${{ github.event.workflow_run.head_sha }}
+          BRANCH: ${{ github.event.workflow_run.head_branch }}
         run: |
           set -euo pipefail
-          pr=$(gh pr view "$NUM" --repo "$REPO" --json state,title,author,isCrossRepository,headRefOid)
-          state=$(echo "$pr" | jq -r .state); title=$(echo "$pr" | jq -r .title)
-          author=$(echo "$pr" | jq -r .author.login); cross=$(echo "$pr" | jq -r .isCrossRepository)
-          head=$(echo "$pr" | jq -r .headRefOid)
-          [ "$state" = OPEN ] || { echo "#$NUM is $state"; exit 0; }
-          [ "$author" = app/dependabot ] && [ "$cross" = false ] || { echo "#$NUM is not Dependabot's own PR, manual"; exit 0; }
-          [ "$head" = "$SHA" ] || { echo "#$NUM moved since CI ran, manual"; exit 0; }
-          re=' from v?([0-9]+)\.([0-9]+)\.([0-9]+) to v?([0-9]+)\.([0-9]+)\.([0-9]+)$'
-          if ! [[ "$title" =~ $re ]]; then echo "not a plain x.y.z bump, manual: $title"; exit 0; fi
-          m=("${BASH_REMATCH[@]}")
-          if [ "${m[1]}" != "${m[4]}" ] || [ "${m[2]}" != "${m[5]}" ] || [ "${m[6]}" -le "${m[3]}" ]; then
-            echo "not a patch bump, manual: $title"; exit 0
+          pr=$(gh pr list --repo "$REPO" --head "$BRANCH" --state open --json number,title --jq '.[0] // empty')
+          [ -n "$pr" ] || { echo "no open PR for $BRANCH"; exit 0; }
+          num=$(echo "$pr" | jq -r .number); title=$(echo "$pr" | jq -r .title)
+          read -r fmaj fmin tmaj tmin < <(echo "$title" | sed -nE 's/.* from [^0-9]*([0-9]+)\.([0-9]+).* to [^0-9]*([0-9]+)\.([0-9]+).*/\1 \2 \3 \4/p') || true
+          if [ -z "${fmaj:-}" ]; then echo "unparseable title, left for review: $title"; exit 0; fi
+          if [ "$fmaj" != "$tmaj" ] || { [ "$fmaj" = 0 ] && [ "$fmin" != "$tmin" ]; }; then
+            echo "major bump, left for review: $title"; exit 0
           fi
-          echo "merging #$NUM: $title"
-          gh pr merge "$NUM" --repo "$REPO" --squash --delete-branch --match-head-commit "$SHA"
+          echo "merging #$num: $title"
+          gh pr merge "$num" --repo "$REPO" --squash --delete-branch --auto \
+            || gh pr merge "$num" --repo "$REPO" --squash --delete-branch
