@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `make install-lite` installs a `demurrage` built without the OpenTelemetry and MCP libraries, which cuts the wrapper's own CPU per hook by about 40%. `export` and `mcp` run through a full build installed beside it as `demurrage-full`.
+
 ## v0.1.2 (2026-11-29)
 
 - `demurrage hooks` keeps a hook's foreground history after you make it async. Its earlier runs still count toward `held_up_ms` and the event's wait, where they used to drop to zero, and its `mode` reads `mixed`. The `slow-foreground` finding stops once every run in the last hour was async, and the new `recent.async` field counts those runs.
